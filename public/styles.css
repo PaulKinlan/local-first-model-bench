@@ -939,3 +939,45 @@ button:disabled {
   color: inherit;
   font: inherit;
 }
+
+.lab-jump-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 0 14px;
+}
+.jump-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 6px 12px;
+  border-radius: 999px;
+  text-decoration: none;
+  border: 1px solid #cfc8b8;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+.jump-pill-code {
+  background: #18181b;
+  color: #f4f4f5;
+  border-color: #18181b;
+}
+.jump-pill-code:hover {
+  background: #27272a;
+  color: #ffffff;
+}
+.jump-pill-demo {
+  background: #ffffff;
+  color: #0f766e;
+  border-color: #0f766e;
+}
+.jump-pill-demo:hover {
+  background: #f0fdfa;
+}
+.dev-blueprint,
+.live-demo-anchor {
+  scroll-margin-top: 16px;
+}
