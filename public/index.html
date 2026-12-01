@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Local-First Model &amp; Compute Benchmark | aifoc.us prototype</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&display=swap">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <nav class="breadcrumb" aria-label="Motivating essays and specification links">
+        <a href="https://aifoc.us/">aifoc.us</a>
+        <span aria-hidden="true">/</span>
+        <a href="https://aifoc.us/latency/">latency</a>
+        <span aria-hidden="true">/</span>
+        <a href="https://aifoc.us/on-device/">on-device</a>
+      </nav>
+      <div class="topbar-links">
+        <a href="https://github.com/PaulKinlan/local-first-model-bench">GitHub</a>
+        <a href="https://developer.mozilla.org/en-US/docs/Web/API/WebGPU_API">WebGPU Spec</a>
+        <a href="https://developer.mozilla.org/en-US/docs/Web/API/Summarizer">Summarizer Spec</a>
+        <a href="https://developer.mozilla.org/en-US/docs/WebAssembly">WebAssembly Spec</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="page">
+    <section class="hero" aria-labelledby="page-title">
+      <p class="eyebrow">Edge vs. Browser Execution Telemetry</p>
+      <h1 id="page-title">Local-First Model &amp; Compute Benchmark</h1>
+      <p class="lead">
+        Measures browser compute capabilities (<code>WebGPU</code>, <code>WebNN</code>, <code>Prompt API</code>,
+        <code>Summarizer API</code>, and <code>WebAssembly</code>) and races deterministic extraction and
+        fixed-point vector scoring workloads across local CPU, compiled Wasm linear memory, optional GPU compute,
+        and a live Cloudflare Edge Worker baseline.
+      </p>
+    </section>
+
+    <section class="concept-grid" aria-label="Architecture overview">
+      <article class="concept-card">
+        <p class="card-index">1. The Problem</p>
+        <h2>Network round-trips dominate short compute tasks</h2>
+        <p>
+          Even when an edge worker completes scoring or extraction in under 1 ms, TLS negotiation, HTTP framing,
+          and physical round-trip time add 20&ndash;120 ms per request. Meanwhile, client model and GPU APIs vary
+          across browsers and device drivers.
+        </p>
+      </article>
+      <article class="concept-card">
+        <p class="card-index">2. The Goal</p>
+        <h2>Verify browser capabilities and compare identical work</h2>
+        <p>
+          Probe what the active browser exposes without silent polyfills, then run identical deterministic tasks
+          locally and at the edge. Checksums confirm every backend computed the exact same numeric result before
+          comparing latency.
+        </p>
+      </article>
+      <article class="concept-card">
+        <p class="card-index">3. How It Works</p>
+        <h2>Deterministic kernels plus live edge HTTP timing</h2>
+        <p>
+          Pure JavaScript, a dynamically emitted <code>.wasm</code> <code>dot_i32</code> binary, and an optional
+          WGSL WebGPU shader execute the same corpus locally, followed by <code>POST /api/edge-baseline</code> to
+          isolate server compute time from total network round-trip latency.
+        </p>
+      </article>
+    </section>
+
+    <figure class="diagram-figure">
+      <svg class="arch-diagram" viewBox="0 0 920 220" role="img" aria-labelledby="arch-title arch-desc">
+        <title id="arch-title">Local-First Benchmark Execution Flow</title>
+        <desc id="arch-desc">
+          Workload Corpus feeds four parallel execution targets (JS CPU, Wasm Kernel, WebGPU or Built-in AI,
+          and Edge Worker RTT), which converge into a Latency and Payload Telemetry Profile.
+        </desc>
+
+        <rect x="16" y="56" width="190" height="108" rx="6" class="svg-box svg-box-accent" />
+        <text x="111" y="90" text-anchor="middle" class="svg-title">Workload Corpus</text>
+        <text x="111" y="112" text-anchor="middle" class="svg-meta">doc-triage-2k</text>
+        <text x="111" y="130" text-anchor="middle" class="svg-meta">embedding-cosine-4k</text>
+        <text x="111" y="148" text-anchor="middle" class="svg-meta">json-extract-batch</text>
+
+        <line x1="206" y1="110" x2="262" y2="110" class="svg-line" />
+        <line x1="262" y1="34" x2="262" y2="186" class="svg-line" />
+        <line x1="262" y1="34" x2="292" y2="34" class="svg-line" />
+        <line x1="262" y1="84" x2="292" y2="84" class="svg-line" />
+        <line x1="262" y1="136" x2="292" y2="136" class="svg-line" />
+        <line x1="262" y1="186" x2="292" y2="186" class="svg-line" />
+
+        <rect x="292" y="14" width="290" height="40" rx="5" class="svg-box" />
+        <text x="437" y="39" text-anchor="middle" class="svg-node">JS CPU (Int32Array + Math.imul)</text>
+
+        <rect x="292" y="64" width="290" height="40" rx="5" class="svg-box svg-box-local" />
+        <text x="437" y="89" text-anchor="middle" class="svg-node">Wasm Kernel (dot_i32 Linear Memory)</text>
+
+        <rect x="292" y="116" width="290" height="40" rx="5" class="svg-box svg-box-local" />
+        <text x="437" y="141" text-anchor="middle" class="svg-node">WebGPU WGSL / Built-in AI Probe</text>
+
+        <rect x="292" y="166" width="290" height="40" rx="5" class="svg-box svg-box-edge" />
+        <text x="437" y="191" text-anchor="middle" class="svg-node">Edge Worker RTT (POST /api/edge-baseline)</text>
+
+        <line x1="582" y1="34" x2="622" y2="34" class="svg-line" />
+        <line x1="582" y1="84" x2="622" y2="84" class="svg-line" />
+        <line x1="582" y1="136" x2="622" y2="136" class="svg-line" />
+        <line x1="582" y1="186" x2="622" y2="186" class="svg-line" />
+        <line x1="622" y1="34" x2="622" y2="186" class="svg-line" />
+        <line x1="622" y1="110" x2="658" y2="110" class="svg-line" />
+
+        <rect x="658" y="48" width="246" height="124" rx="6" class="svg-box svg-box-dark" />
+        <text x="781" y="82" text-anchor="middle" class="svg-title-dark">Latency &amp; Payload</text>
+        <text x="781" y="102" text-anchor="middle" class="svg-title-dark">Telemetry Profile</text>
+        <text x="781" y="128" text-anchor="middle" class="svg-meta-dark">FNV-1a Checksum Parity</text>
+        <text x="781" y="148" text-anchor="middle" class="svg-meta-dark">Compute vs. Network RTT Delta</text>
+      </svg>
+      <figcaption>
+        Figure 1: Standardized benchmark corpus executed identically across local browser targets and a Cloudflare Worker baseline.
+      </figcaption>
+    </figure>
+
+    <section class="controls-panel" aria-labelledby="try-heading">
+      <div class="panel-header">
+        <div>
+          <p class="eyebrow">Interactive Harness</p>
+          <h2 id="try-heading">3 Things To Try</h2>
+        </div>
+        <button type="button" class="btn-secondary" popovertarget="timing-note-popover">
+          Clock &amp; Parity Notes
+        </button>
+      </div>
+
+      <div id="timing-note-popover" popover="auto" class="note-popover">
+        <h3>Measurement &amp; Parity Notes</h3>
+        <p>
+          <strong>Deterministic Parity:</strong> <code>JS CPU</code>, <code>Wasm dot_i32</code>, <code>WebGPU</code>,
+          and <code>POST /api/edge-baseline</code> compute identical 32-bit FNV-1a checksums across the selected
+          corpus so timings represent equivalent numeric work.
+        </p>
+        <p>
+          <strong>Worker Clock Granularity:</strong> Cloudflare Workers clamps timer advancement during synchronous
+          CPU execution without I/O to mitigate timing side-channels. Client-observed <code>edgeRoundTripMs</code>
+          records true wall-clock fetch latency including TLS, framing, Worker compute, and response parsing.
+        </p>
+      </div>
+
+      <div class="try-actions">
+        <button type="button" id="btn-probe" class="btn-secondary">
+          1. Probe Device Capabilities
+        </button>
+        <button type="button" id="btn-race" class="btn-primary">
+          2. Run Local Wasm vs. JS vs. Edge Worker Race
+        </button>
+        <button type="button" id="btn-export" class="btn-secondary">
+          3. Export Portable JSON Profile
+        </button>
+      </div>
+
+      <div class="config-row">
+        <div class="field">
+          <label for="workload-select">Workload Corpus</label>
+          <select id="workload-select" name="workloadId">
+            <option value="embedding-cosine-4k">embedding-cosine-4k — Embedding Cosine Matrix (4,096 dims)</option>
+            <option value="doc-triage-2k">doc-triage-2k — Document Triage (2 KB corpus)</option>
+            <option value="json-extract-batch">json-extract-batch — JSON Schema Extraction Batch (24 records)</option>
+          </select>
+        </div>
+        <div class="field field-compact">
+          <label for="iterations-input">Iterations</label>
+          <input id="iterations-input" name="iterations" type="number" min="1" max="500" value="60">
+        </div>
+        <div class="field field-action">
+          <button type="button" id="btn-summarizer" class="btn-secondary" disabled>
+            Run Chrome Summarizer Pass
+          </button>
+        </div>
+      </div>
+
+      <p id="workload-description" class="workload-desc" role="status" aria-live="polite">
+        Loading standardized workload metadata...
+      </p>
+    </section>
+
+    <section class="probe-section" aria-labelledby="probe-heading">
+      <div class="section-head">
+        <h2 id="probe-heading">Hardware &amp; Runtime Capability Probes</h2>
+        <span id="probe-summary-badge" class="badge badge-neutral">Probing browser APIs...</span>
+      </div>
+      <div id="probe-grid" class="probe-grid"></div>
+    </section>
+
+    <section class="results-section" aria-labelledby="results-heading">
+      <div class="section-head">
+        <h2 id="results-heading">Execution Latency &amp; Round-Trip Breakdown</h2>
+        <span id="parity-badge" class="badge badge-neutral">Awaiting benchmark run</span>
+      </div>
+
+      <div id="kpi-strip" class="kpi-strip" aria-live="polite"></div>
+
+      <div id="chart-container" class="chart-card">
+        <p class="empty-state">Click <strong>Run Local Wasm vs. JS vs. Edge Worker Race</strong> to chart execution latency vs. Edge RTT.</p>
+      </div>
+
+      <div class="table-wrap">
+        <table class="results-table">
+          <thead>
+            <tr>
+              <th scope="col">Backend</th>
+              <th scope="col">Workload</th>
+              <th scope="col">Iters</th>
+              <th scope="col">Observed Total (ms)</th>
+              <th scope="col">Compute Only (ms)</th>
+              <th scope="col">Throughput (ops/s)</th>
+              <th scope="col">Payload / Binary</th>
+              <th scope="col">Checksum</th>
+              <th scope="col">Parity</th>
+            </tr>
+          </thead>
+          <tbody id="results-tbody">
+            <tr>
+              <td colspan="9" class="table-empty">No execution rows recorded yet.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div id="summarizer-output-card" class="summarizer-card" hidden>
+        <h3>Chrome Built-in Summarizer Output</h3>
+        <p id="summarizer-meta" class="summarizer-meta"></p>
+        <p id="summarizer-text" class="summarizer-text"></p>
+      </div>
+    </section>
+
+    <section class="inspector-section" aria-labelledby="inspector-heading">
+      <div class="section-head">
+        <h2 id="inspector-heading">Telemetry Profile &amp; HTTP Wire Inspector</h2>
+        <button type="button" id="btn-copy-json" class="btn-secondary btn-small">Copy JSON Profile</button>
+      </div>
+
+      <div class="accordion-group">
+        <details name="wire" open>
+          <summary>Portable JSON Telemetry Profile (<code>summarizeBenchProfile</code>)</summary>
+          <div class="details-body">
+            <pre tabindex="0" class="code-view"><code id="json-profile-code">{}</code></pre>
+          </div>
+        </details>
+
+        <details name="wire">
+          <summary>HTTP Wire Log (<code>GET /api/workloads</code> &amp; <code>POST /api/edge-baseline</code>)</summary>
+          <div class="details-body">
+            <pre tabindex="0" class="code-view"><code id="wire-log-code">No HTTP baseline exchanges recorded yet.</code></pre>
+          </div>
+        </details>
+
+        <details name="wire">
+          <summary>Compiled Wasm (<code>dot_i32</code>) &amp; WebGPU WGSL Compute Source</summary>
+          <div class="details-body">
+            <pre tabindex="0" class="code-view"><code id="kernel-source-code">Initializing Wasm binary inspector...</code></pre>
+          </div>
+        </details>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <p>
+      Static assets and Edge baseline served by Cloudflare Workers. Zero external analytics, zero client persistence.
+    </p>
+  </footer>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
