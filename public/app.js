@@ -9,6 +9,7 @@ import {
   scoreEmbeddingFromArrays,
   summarizeBenchProfile
 } from '/lib/bench-suite.js';
+import { highlightElement } from '/lib/syntax-highlight.js';
 
 const WGSL_EMBEDDING_SHADER = /* wgsl */ `
 struct Params {
@@ -121,7 +122,14 @@ function formatMs(val) {
 function appendWireEvent(entry) {
   state.wireEvents.unshift(entry);
   if (state.wireEvents.length > 8) state.wireEvents.length = 8;
-  dom.wireLogCode.textContent = JSON.stringify(state.wireEvents, null, 2);
+  highlightElement(dom.wireLogCode, JSON.stringify(state.wireEvents, null, 2), 'json');
+}
+
+function highlightStaticCodeBlocks() {
+  const blocks = document.querySelectorAll('pre.blueprint-code code');
+  for (const codeEl of blocks) {
+    highlightElement(codeEl, codeEl.textContent, codeEl.dataset.lang || 'auto');
+  }
 }
 
 function renderKernelInspector() {
@@ -139,7 +147,7 @@ function renderKernelInspector() {
     WGSL_EMBEDDING_SHADER.trim()
   ].join('\n');
 
-  dom.kernelSourceCode.textContent = text;
+  highlightElement(dom.kernelSourceCode, text, 'wgsl');
 }
 
 function updateWorkloadDescription() {
@@ -364,6 +372,7 @@ async function runWebGpuEmbeddingPass(iterations) {
   const buffersToDestroy = [];
 
   try {
+    const setupStart = performance.now();
     device = await state.gpuAdapter.requestDevice();
     device.pushErrorScope('validation');
 
@@ -409,6 +418,7 @@ async function runWebGpuEmbeddingPass(iterations) {
         { binding: 3, resource: { buffer: outputBuf } }
       ]
     });
+    const coldSetupMs = performance.now() - setupStart;
 
     const t0 = performance.now();
     device.queue.writeBuffer(uniformBuf, 0, paramsArray);
@@ -443,7 +453,7 @@ async function runWebGpuEmbeddingPass(iterations) {
     const qNorm = mapped[candidateCount * 2];
 
     state.capabilities.webgpu.status = 'Supported + Benchmarked';
-    return scoreEmbeddingFromArrays(iterations, qNorm, dots, cNorms, durationMs);
+    return scoreEmbeddingFromArrays(iterations, qNorm, dots, cNorms, durationMs, coldSetupMs);
   } catch (err) {
     state.capabilities.webgpu.detail = `GPU run skipped: ${err instanceof Error ? err.message : String(err)}`;
     return null;
@@ -546,7 +556,12 @@ function renderResults(profile) {
     {
       label: 'Network + TLS Overhead',
       value: summary.networkOverheadMs !== null ? `${formatMs(summary.networkOverheadMs)} ms` : '—',
-      sub: summary.localVsEdgeSpeedup !== null ? `Local is ${summary.localVsEdgeSpeedup}x lower latency` : 'Pending'
+      sub:
+        summary.localVsEdgeSpeedup === null
+          ? 'Pending'
+          : summary.localVsEdgeSpeedup >= 1
+            ? `Local is ${summary.localVsEdgeSpeedup}x lower latency`
+            : `Edge is ${(1 / summary.localVsEdgeSpeedup).toFixed(2)}x lower latency`
     }
   ];
 
@@ -615,7 +630,7 @@ function renderResults(profile) {
   if (results.length === 0) {
     const tr = el('tr');
     const td = el('td', 'table-empty', 'No execution rows recorded yet.');
-    td.colSpan = 9;
+    td.colSpan = 10;
     tr.appendChild(td);
     dom.resultsTbody.appendChild(tr);
     return;
@@ -636,6 +651,7 @@ function renderResults(profile) {
         ? formatMs(run.edgeComputeMs)
         : formatMs(run.durationMs);
     tr.appendChild(el('td', 'mono-cell', computeCell));
+    tr.appendChild(el('td', 'mono-cell', formatMs(run.coldSetupMs)));
     tr.appendChild(el('td', 'mono-cell', run.opsPerSecond.toLocaleString()));
 
     const payloadDesc =
@@ -668,7 +684,7 @@ function updateProfileInspector() {
     results: state.results
   });
   state.lastProfile = profile;
-  dom.jsonProfileCode.textContent = JSON.stringify(profile, null, 2);
+  highlightElement(dom.jsonProfileCode, JSON.stringify(profile, null, 2), 'json');
   renderResults(profile);
 }
 
@@ -839,6 +855,7 @@ async function fetchInitialWorkloads() {
 }
 
 async function bootstrap() {
+  highlightStaticCodeBlocks();
   renderKernelInspector();
   updateWorkloadDescription();
 

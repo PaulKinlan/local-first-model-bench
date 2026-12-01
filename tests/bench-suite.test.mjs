@@ -1,5 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const root = path.resolve(here, '..');
 
 import {
   BENCH_WORKLOADS,
@@ -93,10 +99,11 @@ test('scoreEmbeddingFromArrays matches runJsCpuWorkload checksum bit-for-bit', (
     cNorms[c] = dotI32Js(candidateMatrix, c * dims, candidateMatrix, c * dims, dims);
   }
 
-  const gpuScored = scoreEmbeddingFromArrays(12, qNorm, dots, cNorms, 0.85);
+  const gpuScored = scoreEmbeddingFromArrays(12, qNorm, dots, cNorms, 0.85, 14.2);
   const jsScored = runJsCpuWorkload('embedding-cosine-4k', 12);
 
   assert.equal(gpuScored.backend, 'webgpu-compute');
+  assert.equal(gpuScored.coldSetupMs, 14.2);
   assert.equal(gpuScored.checksum, jsScored.checksum);
   assert.deepEqual(gpuScored.resultSummary, jsScored.resultSummary);
 });
@@ -150,26 +157,76 @@ test('summarizeBenchProfile enforces schema invariants, consistency checks, and 
   assert.equal(mismatchedProfile.consistency.allChecksumsMatch, false);
   assert.equal(mismatchedProfile.consistency.mismatches.length, 1);
   assert.equal(mismatchedProfile.consistency.mismatches[0].backend, 'wasm-i32');
+
+  // Verify falsification verdict when local execution is slower than Edge RTT
+  const edgeFasterProfile = summarizeBenchProfile({
+    results: [
+      { ...jsRun, backend: 'wasm-i32', durationMs: 85.0, coldSetupMs: 12.5 },
+      { ...edgeLike, durationMs: 25.0, edgeComputeMs: 0.5 }
+    ]
+  });
+  assert.match(edgeFasterProfile.summary.verdict, /Edge was 3\.4x faster/);
+  assert.match(edgeFasterProfile.summary.verdict, /12\.50 ms cold setup/);
 });
 
-test('Worker routes serve workloads, deterministic edge baseline, and strict CSP headers', async () => {
+test('Worker routes serve workloads, deterministic edge baseline, no-cache static assets, and strict CSP headers', async () => {
   const mockEnv = {
     ASSETS: {
-      async fetch() {
-        return new Response('<!DOCTYPE html><title>Bench</title>', {
+      async fetch(request) {
+        const url = new URL(request.url);
+        const rel = url.pathname === '/' ? 'index.html' : url.pathname.replace(/^\/+/, '');
+        const full = path.join(root, 'public', rel);
+        if (!fs.existsSync(full)) {
+          return new Response('Not found', { status: 404 });
+        }
+        const contentType = rel.endsWith('.html')
+          ? 'text/html; charset=utf-8'
+          : rel.endsWith('.css')
+            ? 'text/css; charset=utf-8'
+            : 'application/javascript; charset=utf-8';
+        return new Response(fs.readFileSync(full), {
           status: 200,
-          headers: { 'Content-Type': 'text/html; charset=utf-8' }
+          headers: {
+            'Content-Type': contentType,
+            'X-Frame-Options': 'DENY'
+          }
         });
       }
     }
   };
 
-  // GET /
-  const homeRes = await worker.fetch(new Request('https://example.test/'), mockEnv);
-  assert.equal(homeRes.status, 200);
-  const csp = homeRes.headers.get('content-security-policy') || '';
-  assert.match(csp, /'wasm-unsafe-eval'/);
-  assert.match(csp, /frame-ancestors 'self' https:\/\/aifoc\.us https:\/\/\*\.aifoc\.us/);
+  // GET / and static assets must set Cache-Control: no-cache, strip X-Frame-Options, and allow aifoc.us iframe embedding
+  for (const assetPath of [
+    '/',
+    '/index.html',
+    '/styles.css',
+    '/app.js',
+    '/lib/bench-suite.js',
+    '/lib/syntax-highlight.js'
+  ]) {
+    const res = await worker.fetch(new Request(`https://example.test${assetPath}`), mockEnv);
+    assert.equal(res.status, 200, `${assetPath} should return 200`);
+    assert.equal(res.headers.get('cache-control'), 'no-cache', `${assetPath} must set Cache-Control: no-cache`);
+    assert.equal(res.headers.get('x-frame-options'), null, `${assetPath} must not set X-Frame-Options`);
+    const csp = res.headers.get('content-security-policy') || '';
+    assert.match(csp, /'wasm-unsafe-eval'/);
+    assert.match(csp, /frame-ancestors 'self' https:\/\/aifoc\.us https:\/\/\*\.aifoc\.us http:\/\/localhost:\* http:\/\/127\.0\.0\.1:\*/);
+  }
+
+  // Verify wrangler.jsonc run_worker_first covers HTML, CSS, JS, lib, and API
+  const wrangler = JSON.parse(fs.readFileSync(path.join(root, 'wrangler.jsonc'), 'utf8'));
+  const routes = wrangler.assets?.run_worker_first || [];
+  for (const required of ['/', '/index.html', '/styles.css', '/app.js', '/lib/*', '/api/*']) {
+    assert.ok(routes.includes(required), `wrangler.jsonc run_worker_first must include ${required}`);
+  }
+
+  // Verify public/index.html top-to-bottom flow and zero inline script / on*= handlers
+  const indexHtml = fs.readFileSync(path.join(root, 'public/index.html'), 'utf8');
+  assert.equal(/<script(?![^>]*\bsrc=)[^>]*>/i.test(indexHtml), false, 'Inline <script> is forbidden');
+  assert.equal(/\son[a-z]+\s*=/i.test(indexHtml), false, 'Inline on*= attribute is forbidden');
+  const demoIdx = indexHtml.indexOf('id="live-demo"');
+  const devIdx = indexHtml.indexOf('id="developer-code"');
+  assert.ok(demoIdx > 0 && devIdx > 0 && demoIdx < devIdx, 'Live demo must precede #developer-code');
 
   // GET /api/workloads
   const workloadsRes = await worker.fetch(new Request('https://example.test/api/workloads'), mockEnv);

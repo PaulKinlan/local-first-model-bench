@@ -11,6 +11,7 @@ export interface BenchmarkRunResult {
   backend: string;
   iterations: number;
   durationMs: number;
+  coldSetupMs?: number | null;
   edgeComputeMs?: number | null;
   payloadBytes?: number | null;
   colo?: string | null;
@@ -101,6 +102,7 @@ export function getTriageDocuments(): Array<{ id: string; text: string }>;
 export function runJsCpuWorkload(workloadId: string, iterations?: number): BenchmarkRunResult;
 export function instantiateWasmDotRunner(): Promise<{
   wasmBytesLength: number;
+  coldSetupMs: number;
   dot_i32: (ptrA: number, ptrB: number, len: number) => number;
   memory: WebAssembly.Memory;
   runWorkload: (workloadId: string, iterations?: number) => BenchmarkRunResult;
@@ -110,7 +112,8 @@ export function scoreEmbeddingFromArrays(
   qNorm: number,
   dots: Int32Array,
   cNorms: Int32Array,
-  durationMs: number
+  durationMs: number,
+  coldSetupMs?: number | null
 ): BenchmarkRunResult;
 export function summarizeBenchProfile(input?: {
   userAgent?: string;

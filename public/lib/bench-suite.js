@@ -687,6 +687,7 @@ export function runJsCpuWorkload(workloadId, iterations) {
  * Compile and instantiate the compact Wasm `dot_i32` module with reusable linear memory views.
  */
 export async function instantiateWasmDotRunner() {
+  const setupStart = performance.now();
   const bytes = buildWasmDotModule();
   const { instance } = await WebAssembly.instantiate(bytes, {});
   const exportsObj = instance.exports;
@@ -702,13 +703,15 @@ export async function instantiateWasmDotRunner() {
   const view = new Int32Array(memory.buffer);
   view.set(EMBEDDING_DATA.queryVec, embeddingQueryPtr >> 2);
   view.set(EMBEDDING_DATA.candidateMatrix, embeddingMatrixPtr >> 2);
+  const coldSetupMs = Math.max(0.001, Number((performance.now() - setupStart).toFixed(3)));
 
   return {
     wasmBytesLength: bytes.byteLength,
+    coldSetupMs,
     dot_i32,
     memory,
     runWorkload(workloadId, iterations) {
-      return executeWorkloadWithKernel(workloadId, iterations, 'wasm-i32', {
+      const result = executeWorkloadWithKernel(workloadId, iterations, 'wasm-i32', {
         dotVec(vecA, offsetA, vecB, offsetB, len) {
           const i32View = new Int32Array(memory.buffer);
           const idxA = scratchAPtr >> 2;
@@ -731,6 +734,10 @@ export async function instantiateWasmDotRunner() {
           return { qNorm, dots, cNorms };
         }
       });
+      return {
+        ...result,
+        coldSetupMs
+      };
     }
   };
 }
@@ -744,8 +751,9 @@ export async function instantiateWasmDotRunner() {
  * @param {Int32Array} dots
  * @param {Int32Array} cNorms
  * @param {number} durationMs
+ * @param {number | null} [coldSetupMs]
  */
-export function scoreEmbeddingFromArrays(iterations, qNorm, dots, cNorms, durationMs) {
+export function scoreEmbeddingFromArrays(iterations, qNorm, dots, cNorms, durationMs, coldSetupMs = null) {
   const { candidateCount, candidateLabels } = EMBEDDING_DATA;
   let checksum = FNV_OFFSET_BASIS;
   let bestCosineScaled = -10000;
@@ -778,11 +786,16 @@ export function scoreEmbeddingFromArrays(iterations, qNorm, dots, cNorms, durati
   }
 
   const safeDuration = Math.max(0.001, Number(durationMs.toFixed(3)));
+  const safeColdSetup =
+    coldSetupMs !== null && coldSetupMs !== undefined && Number.isFinite(Number(coldSetupMs))
+      ? Math.max(0.001, Number(Number(coldSetupMs).toFixed(3)))
+      : null;
   return {
     workloadId: 'embedding-cosine-4k',
     backend: 'webgpu-compute',
     iterations,
     durationMs: safeDuration,
+    coldSetupMs: safeColdSetup,
     opsPerSecond: Math.round((iterations / (safeDuration / 1000)) * 100) / 100,
     checksum: formatChecksum(checksum),
     resultSummary: {
@@ -833,6 +846,7 @@ export function summarizeBenchProfile({ userAgent = 'unknown', capabilities = {}
           backend: String(r.backend || 'unknown'),
           iterations: Number(r.iterations || 0),
           durationMs: Number(r.durationMs || 0),
+          coldSetupMs: r.coldSetupMs !== undefined && r.coldSetupMs !== null ? Number(r.coldSetupMs) : null,
           edgeComputeMs: r.edgeComputeMs !== undefined && r.edgeComputeMs !== null ? Number(r.edgeComputeMs) : null,
           payloadBytes: r.payloadBytes !== undefined && r.payloadBytes !== null ? Number(r.payloadBytes) : null,
           colo: typeof r.colo === 'string' ? r.colo : null,
@@ -903,7 +917,14 @@ export function summarizeBenchProfile({ userAgent = 'unknown', capabilities = {}
 
   let verdict = 'No benchmark runs recorded yet.';
   if (fastestLocal && latestEdge) {
-    verdict = `Local ${fastestLocal.backend} completed in ${fastestLocal.durationMs.toFixed(2)} ms vs ${latestEdge.durationMs.toFixed(2)} ms Edge Worker RTT (${localVsEdgeSpeedup}x lower total latency; ${networkOverheadMs !== null ? networkOverheadMs.toFixed(2) : 'n/a'} ms network/TLS overhead).`;
+    const setupNote =
+      fastestLocal.coldSetupMs !== null ? `; ${fastestLocal.coldSetupMs.toFixed(2)} ms cold setup` : '';
+    if (fastestLocal.durationMs <= latestEdge.durationMs) {
+      verdict = `Local ${fastestLocal.backend} completed in ${fastestLocal.durationMs.toFixed(2)} ms vs ${latestEdge.durationMs.toFixed(2)} ms Edge Worker RTT (${localVsEdgeSpeedup}x lower total latency; ${networkOverheadMs !== null ? networkOverheadMs.toFixed(2) : 'n/a'} ms network/TLS overhead${setupNote}).`;
+    } else {
+      const edgeAdvantage = Number((fastestLocal.durationMs / latestEdge.durationMs).toFixed(2));
+      verdict = `Local ${fastestLocal.backend} took ${fastestLocal.durationMs.toFixed(2)} ms vs ${latestEdge.durationMs.toFixed(2)} ms Edge Worker RTT (Edge was ${edgeAdvantage}x faster on this run${setupNote}).`;
+    }
   } else if (fastestLocal) {
     verdict = `Local ${fastestLocal.backend} completed in ${fastestLocal.durationMs.toFixed(2)} ms across ${fastestLocal.iterations} iterations.`;
   } else if (latestEdge) {

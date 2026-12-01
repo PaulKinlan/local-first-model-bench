@@ -15,6 +15,7 @@ const CONTENT_SECURITY_POLICY = [
   "connect-src 'self'",
   "object-src 'none'",
   "base-uri 'self'",
+  "form-action 'self'",
   "frame-ancestors 'self' https://aifoc.us https://*.aifoc.us http://localhost:* http://127.0.0.1:*"
 ].join('; ') + ';';
 
@@ -24,6 +25,7 @@ function applySecurityHeaders(headers: Headers): void {
   headers.set('Content-Security-Policy', CONTENT_SECURITY_POLICY);
   headers.set('X-Content-Type-Options', 'nosniff');
   headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+  headers.delete('X-Frame-Options');
 }
 
 function jsonResponse(payload: unknown, status = 200, extraHeaders?: Record<string, string>): Response {
@@ -151,9 +153,10 @@ export default {
       return jsonResponse({ error: `Unknown API endpoint: ${url.pathname}` }, 404);
     }
 
-    // Serve static assets (including GET /) with explicit security headers + CSP.
+    // Serve static assets (including GET /, /index.html, /styles.css, /app.js, /lib/*) with explicit no-cache + CSP.
     const assetResponse = await env.ASSETS.fetch(request);
     const headers = new Headers(assetResponse.headers);
+    headers.set('Cache-Control', 'no-cache');
     applySecurityHeaders(headers);
     return new Response(assetResponse.body, {
       status: assetResponse.status,

@@ -13,6 +13,7 @@
   },
   "include": [
     "src/**/*.ts",
-    "public/lib/bench-suite.d.ts"
+    "public/lib/bench-suite.d.ts",
+    "public/lib/syntax-highlight.d.ts"
   ]
 }
