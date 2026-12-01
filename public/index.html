@@ -41,6 +41,34 @@
       </p>
     </section>
 
+    <section class="why-callout" aria-label="Why this lab exists and what it is useful for">
+      <div class="why-callout-grid">
+        <div class="why-callout-item">
+          <span class="why-label">Why this exists</span>
+          <p>
+            Debates over local browser inference versus cloud APIs stay abstract without timing your own device's hardware
+            capabilities against a real edge baseline.
+          </p>
+        </div>
+        <div class="why-callout-item">
+          <span class="why-label">What it is good for</span>
+          <p>
+            Probing live <code>WebGPU</code>, <code>WebNN</code>, Chrome Built-in AI (<code>LanguageModel</code> /
+            <code>Prompt</code> API), and WebAssembly support in your browser, then racing identical workloads against the
+            Worker <code>/api/edge-baseline</code> endpoint with JSON telemetry export.
+          </p>
+        </div>
+        <div class="why-callout-item">
+          <span class="why-label">What to try first</span>
+          <p>
+            Click <strong>1. Probe Device Capabilities</strong>, click <strong>2. Run Local Wasm vs. JS vs. Edge Worker Race</strong>
+            to compare against the edge baseline, and click <strong>3. Export Portable JSON Profile</strong> to inspect the
+            benchmark telemetry JSON.
+          </p>
+        </div>
+      </div>
+    </section>
+
     <section class="concept-grid" aria-label="Architecture overview">
       <article class="concept-card">
         <p class="card-index">1. The Problem</p>

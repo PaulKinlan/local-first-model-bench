@@ -732,3 +732,42 @@ button:disabled {
     gap: 0.3rem;
   }
 }
+
+.why-callout {
+  background: #ffffff;
+  border: 1px solid #cfc8b8;
+  border-left: 4px solid #0f766e;
+  border-radius: 8px;
+  padding: 14px 16px;
+  margin: 14px 0 18px;
+  color: #161614;
+}
+.why-callout-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+@media (max-width: 860px) {
+  .why-callout-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.why-callout-item {
+  min-width: 0;
+}
+.why-label {
+  display: inline-block;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #0f766e;
+  margin-bottom: 4px;
+}
+.why-callout p {
+  margin: 0;
+  font-size: 0.87rem;
+  line-height: 1.5;
+  color: #27272a;
+}
