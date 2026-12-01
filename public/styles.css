@@ -893,3 +893,49 @@ button:disabled {
     grid-template-columns: 1fr;
   }
 }
+.dev-blueprint {
+  min-width: 0;
+  max-width: 100%;
+}
+.blueprint-files {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin-top: 10px;
+}
+.blueprint-files-label {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #57534e;
+}
+.blueprint-file-link {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.76rem;
+  color: #1d4ed8;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  border-radius: 999px;
+  padding: 2px 9px;
+  text-decoration: none;
+}
+.blueprint-file-link:hover {
+  background: #dbeafe;
+  text-decoration: underline;
+}
+.blueprint-setup-note {
+  margin: 0 0 8px;
+  font-size: 0.84rem;
+  line-height: 1.5;
+  color: #3f3f46;
+}
+.dev-blueprint pre.blueprint-code code {
+  background: transparent;
+  border: none;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+}
