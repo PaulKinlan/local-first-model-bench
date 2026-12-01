@@ -262,6 +262,77 @@
       </div>
     </section>
 
+    <section class="dev-blueprint" aria-label="Developer code and future of web development blueprint">
+      <div class="blueprint-header">
+        <span class="blueprint-eyebrow">Developer Code &amp; Future of Web Development</span>
+        <h2>What You Actually Write With This Pattern</h2>
+        <p class="blueprint-intro">
+          Choosing between <code>WebGPU</code>, <code>WebNN</code>, Chrome Built-in AI (<code>LanguageModel</code> and
+          <code>Summarizer</code>), <code>WebAssembly</code>, and edge HTTP endpoints without device telemetry turns runtime
+          selection into guesswork. Capability-gating each target alongside checksum-verified edge baselines converts live
+          device hardware into a reproducible JSON benchmark profile.
+        </p>
+      </div>
+      <div class="blueprint-compare">
+        <div class="blueprint-col">
+          <span class="blueprint-col-label blueprint-label-today">Today's pattern (the friction)</span>
+          <pre class="code-view blueprint-code" tabindex="0"><code>// Unverified assumptions about device support and network RTT
+async function scoreDocuments(corpus) {
+  // Hardcodes a single cloud endpoint; pays full TLS + network RTT every call
+  const res = await fetch("https://api.example.com/score", {
+    method: "POST",
+    body: JSON.stringify({ corpus })
+  });
+  // Never checks navigator.gpu, navigator.ml, Summarizer, or local Wasm parity
+  return res.json();
+}</code></pre>
+        </div>
+        <div class="blueprint-col">
+          <span class="blueprint-col-label blueprint-label-future">With this pattern (what you author)</span>
+          <pre class="code-view blueprint-code" tabindex="0"><code>// public/app.js &amp; public/lib/bench-suite.js — capability-gated race &amp; parity
+await probeCapabilities(); // Probes navigator.gpu, navigator.ml, LanguageModel, Summarizer, Wasm
+const runRows = [
+  runJsCpuWorkload(workloadId, iterations),
+  state.wasmRunner.runWorkload(workloadId, iterations) // dot_i32 over 256 KiB linear memory
+];
+if (state.gpuAdapter &amp;&amp; workloadId === "embedding-cosine-4k") {
+  runRows.push(await runWebGpuEmbeddingPass(iterations)); // WGSL @compute @workgroup_size(32)
+}
+runRows.push(await runEdgeBaseline(workloadId, iterations)); // POST /api/edge-baseline RTT
+const profile = summarizeBenchProfile({
+  userAgent: navigator.userAgent, capabilities: state.capabilities, results: runRows
+});</code></pre>
+        </div>
+      </div>
+      <details class="blueprint-details" open>
+        <summary>Core Plumbing Required Today (Browser + Edge / Protocol Contract)</summary>
+        <pre class="code-view blueprint-code" tabindex="0"><code>// public/lib/bench-suite.js &amp; src/worker.ts — parity checksum + edge RTT separation
+export async function instantiateWasmDotRunner() {
+  const wasmBytes = buildWasmDotModule(); // Emits 4-page Wasm binary exporting dot_i32
+  const { instance } = await WebAssembly.instantiate(wasmBytes);
+  return { wasmBytesLength: wasmBytes.byteLength, exports: instance.exports };
+}
+// src/worker.ts POST /api/edge-baseline returns deterministic FNV-1a checksum &amp; edgeComputeMs:
+const result = runJsCpuWorkload(workloadId, requestedIterations);
+// Client computes clientRttMs = performance.now() - t0 to isolate TLS + network overhead
+// summarizeBenchProfile() records mismatches whenever expectedChecksum !== row.checksum</code></pre>
+      </details>
+      <div class="blueprint-shifts">
+        <div class="blueprint-shift-card">
+          <span class="blueprint-shift-label">What disappears</span>
+          <p>Guessing whether on-device <code>WebGPU</code>, <code>WebNN</code>, <code>Wasm</code>, or Built-in AI APIs exist on a visitor's hardware or beat an edge HTTP round-trip.</p>
+        </div>
+        <div class="blueprint-shift-card">
+          <span class="blueprint-shift-label">What becomes explicit</span>
+          <p>Live capability probes, identical 32-bit FNV-1a checksum parity across JS/Wasm/WGSL/Edge targets, and separation of <code>edgeComputeMs</code> from client-observed RTT.</p>
+        </div>
+        <div class="blueprint-shift-card">
+          <span class="blueprint-shift-label">Platform gaps remaining</span>
+          <p>Chrome Built-in AI (<code>LanguageModel</code>/<code>Summarizer</code>) availability depends on model download state, <code>navigator.ml</code> remains unexposed in many builds, and Worker timers clamp synchronous CPU clocks.</p>
+        </div>
+      </div>
+    </section>
+
     <section class="inspector-section" aria-labelledby="inspector-heading">
       <div class="section-head">
         <h2 id="inspector-heading">Telemetry Profile &amp; HTTP Wire Inspector</h2>

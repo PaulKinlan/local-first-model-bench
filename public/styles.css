@@ -771,3 +771,125 @@ button:disabled {
   line-height: 1.5;
   color: #27272a;
 }
+
+.dev-blueprint {
+  background: #ffffff;
+  border: 1px solid #cfc8b8;
+  border-top: 4px solid #1d4ed8;
+  border-radius: 10px;
+  padding: 20px;
+  margin: 24px 0;
+  color: #161614;
+}
+.blueprint-header {
+  margin-bottom: 16px;
+}
+.blueprint-eyebrow {
+  display: inline-block;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #1d4ed8;
+  margin-bottom: 6px;
+}
+.dev-blueprint h2 {
+  margin: 0 0 6px;
+  font-size: 1.25rem;
+  color: #161614;
+}
+.blueprint-intro {
+  margin: 0;
+  font-size: 0.92rem;
+  line-height: 1.55;
+  color: #3f3f46;
+}
+.blueprint-compare {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 14px;
+}
+.blueprint-col {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.blueprint-col-label {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.blueprint-label-today {
+  color: #991b1b;
+}
+.blueprint-label-future {
+  color: #0f766e;
+}
+.dev-blueprint pre.blueprint-code {
+  margin: 0;
+  padding: 12px 14px;
+  background: #18181b;
+  color: #f4f4f5;
+  border-radius: 8px;
+  border: 1px solid #27272a;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.79rem;
+  line-height: 1.5;
+  overflow-x: auto;
+  white-space: pre;
+  flex: 1;
+}
+.blueprint-details {
+  margin: 14px 0 16px;
+  border: 1px solid #e4dfd3;
+  border-radius: 8px;
+  background: #faf8f4;
+  padding: 10px 12px;
+}
+.blueprint-details > summary {
+  cursor: pointer;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #161614;
+  margin-bottom: 8px;
+}
+.blueprint-shifts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.blueprint-shift-card {
+  background: #faf8f4;
+  border: 1px solid #e4dfd3;
+  border-radius: 8px;
+  padding: 12px 14px;
+  min-width: 0;
+}
+.blueprint-shift-label {
+  display: inline-block;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #0f766e;
+  margin-bottom: 5px;
+}
+.blueprint-shift-card p {
+  margin: 0;
+  font-size: 0.85rem;
+  line-height: 1.5;
+  color: #27272a;
+}
+@media (max-width: 900px) {
+  .blueprint-compare,
+  .blueprint-shifts {
+    grid-template-columns: 1fr;
+  }
+}
