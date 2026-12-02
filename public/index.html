@@ -34,39 +34,42 @@
       <p class="eyebrow">Web &times; AI Architecture Lab · Local Compute</p>
       <h1 id="page-title">Local-First Model Latency &amp; Capability Bench</h1>
       <p class="lead">
-        Probes and executes live browser compute APIs (<code>WebGPU</code>, <code>WebNN</code>, Chrome Built-in
-        <code>LanguageModel</code> / <code>Summarizer</code>, and <code>WebAssembly</code>) and races deterministic
-        micro-kernel workloads locally against a Cloudflare Worker <code>/api/edge-baseline</code> endpoint with
-        toggleable full-payload uploads, measuring cold setup + warm execution against Jakob Nielsen's
-        <code>100 ms</code> / <code>1,000 ms</code> latency thresholds.
+        Debates over running AI and compute in the browser versus calling the cloud usually rely on anecdotes instead of
+        numbers from the hardware visitors actually carry. This bench probes live
+        <a href="https://developer.mozilla.org/en-US/docs/Web/API/WebGPU_API" target="_blank" rel="noopener noreferrer">WebGPU</a>
+        (<a href="https://www.w3.org/TR/WGSL/" target="_blank" rel="noopener noreferrer">WGSL</a> compute shaders),
+        <a href="https://www.w3.org/TR/webnn/" target="_blank" rel="noopener noreferrer">WebNN</a>,
+        Chrome Built-in AI (<code>LanguageModel</code> / <code>Summarizer</code>), and
+        <a href="https://developer.mozilla.org/en-US/docs/WebAssembly" target="_blank" rel="noopener noreferrer">WebAssembly</a>
+        against a real Cloudflare Worker round-trip—checking every run against
+        <a href="https://www.nngroup.com/articles/response-times-3-important-limits/" target="_blank" rel="noopener noreferrer">Nielsen's 100 ms / 1 s latency thresholds</a>.
       </p>
     </section>
 
-    <section class="why-callout" aria-label="Hypothesis and experiment guide">
+    <section class="why-callout" aria-label="Why this matters, what it opens up, and how the tests work">
       <div class="why-callout-grid">
         <div class="why-callout-item">
-          <span class="why-label">Hypothesis</span>
+          <span class="why-label">Why this matters</span>
           <p>
-            Running lightweight workloads directly on client WebAssembly, WebGPU, WebNN, or Chrome Built-in AI beats
-            edge HTTP round-trips on tail interactivity once shader/session warm-up and full payload upload bytes are
-            accounted for.
+            Local compute avoids network round-trips and upload bandwidth, but pays a cold start to compile shaders or
+            load weights. Measuring cold setup, warm execution, and full-payload upload bytes side by side shows where
+            each target actually wins on your device.
           </p>
         </div>
         <div class="why-callout-item">
-          <span class="why-label">Confirm / Falsify Signals</span>
+          <span class="why-label">What this opens up</span>
           <p>
-            <strong>Confirm:</strong> local cold-total and warm execution finish below <code>/api/edge-baseline</code>
-            RTT and Nielsen's <code>100 ms</code> threshold with matching FNV-1a checksums. <strong>Falsify:</strong>
-            cold setup latency, small-batch GPU readback, or absent browser APIs erase local wins.
+            Real browser-vs-edge speed breakevens: apps can feature-detect hardware on load, route small or
+            interactive tasks under <code>100 ms</code> to Wasm/WebGPU/on-device models, and fall back to the edge when
+            cold setup or weak GPUs erase local speedups.
           </p>
         </div>
         <div class="why-callout-item">
-          <span class="why-label">What to Try</span>
+          <span class="why-label">How the tests work</span>
           <p>
-            1. Inspect the auto-run baseline race and toggle <strong>Upload full corpus in POST body</strong> vs.
-            ID-only. 2. Run the <strong>WebGPU N=16..8192 Scale Sweep</strong> to see where GPU compute overtakes Wasm.
-            3. Run live <strong>LanguageModel</strong>, <strong>Summarizer</strong>, or <strong>WebNN</strong> paths
-            when exposed in your browser.
+            Check the auto-run baseline race below, toggle <strong>Upload full corpus in POST body</strong> to include
+            real uplink cost, run the <strong>WebGPU N=16..8192 Scale Sweep</strong> to locate the GPU crossover point,
+            and test <strong>LanguageModel</strong>, <strong>WebNN</strong>, or <strong>Summarizer</strong> if supported.
           </p>
         </div>
       </div>
@@ -83,8 +86,8 @@
     <section class="controls-panel" aria-labelledby="try-heading">
       <div class="panel-header">
         <div>
-          <p class="eyebrow">Interactive Harness · Micro-Kernel Compute vs. Edge HTTP RTT Baseline</p>
-          <h2 id="try-heading">Run Hardware Probes, Payload Upload Race &amp; GPU Scale Sweep</h2>
+          <p class="eyebrow">Interactive Harness · Browser Compute vs. Edge Round-Trip</p>
+          <h2 id="try-heading">Probe Your Hardware, Race the Edge &amp; Find the GPU Crossover</h2>
         </div>
         <button type="button" class="btn-secondary" popovertarget="timing-note-popover">
           Clock &amp; Parity Notes
@@ -440,6 +443,22 @@ const coldSetupErasesLocalWin =
         </div>
       </div>
     </section>
+
+    <details class="glossary-panel">
+      <summary>Key terms &amp; further reading</summary>
+      <dl class="glossary-list">
+        <dt><a href="https://developer.mozilla.org/en-US/docs/Web/API/WebGPU_API" target="_blank" rel="noopener noreferrer">WebGPU &amp; WGSL Compute Shaders &#8599;</a></dt>
+        <dd>A browser graphics and compute API running <a href="https://www.w3.org/TR/WGSL/" target="_blank" rel="noopener noreferrer">WGSL</a> kernels in parallel across GPU workgroups—fast at large batch sizes once shader warm-up completes.</dd>
+        <dt><a href="https://www.w3.org/TR/webnn/" target="_blank" rel="noopener noreferrer">WebNN (Web Neural Network API) &#8599;</a></dt>
+        <dd>A W3C API for executing hardware-accelerated neural network graphs (such as matrix multiply + ReLU) on the device's CPU, GPU, or NPU.</dd>
+        <dt><a href="https://developer.chrome.com/docs/ai/built-in" target="_blank" rel="noopener noreferrer">Chrome Built-in AI (<code>LanguageModel</code> / <code>Summarizer</code>) &#8599;</a></dt>
+        <dd>Browser-managed on-device model APIs that run inference locally without shipping gigabytes of model weights per site.</dd>
+        <dt><a href="https://www.nngroup.com/articles/response-times-3-important-limits/" target="_blank" rel="noopener noreferrer">Nielsen 100 ms &amp; 1,000 ms Latency Thresholds &#8599;</a></dt>
+        <dd>Usability limits where responses under <code>100 ms</code> feel instantaneous and responses under <code>1,000 ms</code> keep the user's flow uninterrupted.</dd>
+        <dt><a href="https://developer.mozilla.org/en-US/docs/WebAssembly" target="_blank" rel="noopener noreferrer">WebAssembly (<code>dot_i32</code>) &amp; Cold Setup Cost &#8599;</a></dt>
+        <dd>Fast compiled CPU code inside the browser whose initial instantiation time (<code>coldSetupMs</code>) must be weighed alongside warm execution speed.</dd>
+      </dl>
+    </details>
   </main>
 
   <footer class="footer">

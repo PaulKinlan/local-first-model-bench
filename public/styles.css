@@ -410,7 +410,9 @@ button:disabled {
   border: 1px solid var(--hairline-strong);
   display: inline-block;
   max-inline-size: 100%;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
+  flex-shrink: 0;
+  overflow-wrap: normal;
 }
 
 .badge-ok {
@@ -469,14 +471,16 @@ button:disabled {
   font-family: var(--font-mono);
   font-size: 0.74rem;
   color: var(--ink-muted);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
+  word-break: normal;
 }
 
 .probe-detail {
   margin: 0;
   font-size: 0.82rem;
   color: var(--ink-muted);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
+  word-break: normal;
 }
 
 .kpi-strip {
@@ -507,14 +511,16 @@ button:disabled {
   font-size: 1.1rem;
   font-weight: 600;
   color: var(--ink);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
+  word-break: normal;
 }
 
 .kpi-sub {
   margin-block-start: 0.15rem;
   font-size: 0.78rem;
   color: var(--ink-muted);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
+  word-break: normal;
 }
 
 .chart-card {
@@ -578,6 +584,9 @@ button:disabled {
   border-radius: 4px;
   border: 1px solid var(--hairline-strong);
   background: var(--surface);
+  white-space: nowrap;
+  flex-shrink: 0;
+  overflow-wrap: normal;
 }
 
 .bar-row {
@@ -593,7 +602,8 @@ button:disabled {
   font-family: var(--font-mono);
   font-size: 0.8rem;
   color: var(--ink);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
+  word-break: normal;
 }
 
 .bar-track {
@@ -655,6 +665,8 @@ button:disabled {
 
 .table-wrap {
   overflow-x: auto;
+  max-inline-size: 100%;
+  -webkit-overflow-scrolling: touch;
   border: 1px solid var(--hairline);
   border-radius: 6px;
 }
@@ -670,7 +682,6 @@ button:disabled {
   text-align: start;
   padding: 0.5rem 0.6rem;
   border-block-end: 1px solid var(--hairline);
-  white-space: nowrap;
 }
 
 .results-table th {
@@ -679,6 +690,16 @@ button:disabled {
   font-size: 0.72rem;
   color: var(--ink-muted);
   font-weight: 500;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+.results-table td {
+  white-space: nowrap;
+  overflow-wrap: break-word;
+  word-break: normal;
+  font-variant-numeric: tabular-nums;
 }
 
 .results-table tbody tr:last-child td {
@@ -708,7 +729,8 @@ button:disabled {
   font-family: var(--font-mono);
   font-size: 0.78rem;
   color: var(--ink-muted);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
+  word-break: normal;
 }
 
 .summarizer-text {
@@ -716,7 +738,8 @@ button:disabled {
   font-size: 0.9rem;
   color: var(--ink);
   white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
+  word-break: normal;
 }
 
 /* Responsive @container Architecture Diagram (matches slice-capability-mesh pattern) */
@@ -848,7 +871,8 @@ button:disabled {
   font-weight: 600;
   line-height: 1.3;
   color: var(--ink);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
+  word-break: normal;
 }
 
 .arch-node-local .arch-node-title {
@@ -880,7 +904,8 @@ button:disabled {
   border: 1px solid var(--hairline);
   color: var(--ink);
   min-inline-size: 0;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
+  word-break: normal;
 }
 
 .arch-code-allow {
@@ -908,7 +933,8 @@ button:disabled {
 .arch-steps li,
 .arch-note,
 .arch-worker-desc {
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
+  word-break: normal;
 }
 
 .arch-note {
@@ -966,7 +992,9 @@ button:disabled {
   border-radius: 4px;
   font-family: var(--font-mono);
   font-size: 0.72rem;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
+  flex-shrink: 0;
+  overflow-wrap: normal;
 }
 
 .arch-worker-bar {
@@ -1014,7 +1042,7 @@ button:disabled {
   }
 }
 
-@container arch-diagram (min-width: 880px) {
+@container arch-diagram (min-width: 960px) {
   .arch-flow {
     grid-template-columns: minmax(175px, 0.9fr) auto minmax(265px, 1.35fr) auto minmax(215px, 1.05fr);
     align-items: stretch;
@@ -1306,7 +1334,8 @@ button:disabled {
   border-radius: 999px;
   padding: 2px 9px;
   text-decoration: none;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
+  word-break: normal;
 }
 
 .blueprint-file-link:hover {
@@ -1315,6 +1344,46 @@ button:disabled {
 
 .blueprint-setup-note {
   margin: 0 0 8px;
+  font-size: 0.84rem;
+  line-height: 1.5;
+  color: var(--ink-muted);
+}
+
+.glossary-panel {
+  background: var(--surface);
+  border: 1px solid var(--hairline-strong);
+  border-radius: 8px;
+  padding: 0.85rem 1rem;
+}
+
+.glossary-panel > summary {
+  cursor: pointer;
+  font-family: var(--font-serif);
+  font-size: 1.05rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.glossary-list {
+  margin: 0.75rem 0 0;
+  padding: 0.65rem 0 0 0.85rem;
+  border-top: 1px solid var(--hairline);
+  border-left: 2px solid var(--hairline-strong);
+}
+
+.glossary-list dt {
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--ink);
+  margin-top: 0.65rem;
+}
+
+.glossary-list dt:first-child {
+  margin-top: 0;
+}
+
+.glossary-list dd {
+  margin: 0.15rem 0 0;
   font-size: 0.84rem;
   line-height: 1.5;
   color: var(--ink-muted);
