@@ -3,9 +3,13 @@
     "target": "ES2023",
     "module": "ESNext",
     "moduleResolution": "bundler",
-    "lib": ["ES2023"],
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "types": ["./worker-configuration.d.ts"],
+    "paths": {
+      "/lib/*": ["./public/lib/*"]
+    },
     "allowJs": true,
+    "checkJs": true,
     "strict": true,
     "noEmit": true,
     "skipLibCheck": true,
@@ -13,6 +17,7 @@
   },
   "include": [
     "src/**/*.ts",
+    "public/app.js",
     "public/lib/bench-suite.d.ts",
     "public/lib/syntax-highlight.d.ts"
   ]

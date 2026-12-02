@@ -20,6 +20,7 @@ const CONTENT_SECURITY_POLICY = [
 ].join('; ') + ';';
 
 const TEXT_ENCODER = new TextEncoder();
+const MAX_REQUEST_BYTES = 512 * 1024;
 
 function applySecurityHeaders(headers: Headers): void {
   headers.set('Content-Security-Policy', CONTENT_SECURITY_POLICY);
@@ -71,9 +72,18 @@ export default {
         return jsonResponse({ error: 'Method not allowed. Use POST.' }, 405, { Allow: 'POST' });
       }
 
-      let body: { workloadId?: unknown; iterations?: unknown };
+      const rawText = await request.text();
+      const requestPayloadBytes = TEXT_ENCODER.encode(rawText).byteLength;
+      if (requestPayloadBytes > MAX_REQUEST_BYTES) {
+        return jsonResponse(
+          { error: `Request payload exceeds ${MAX_REQUEST_BYTES} byte limit.` },
+          413
+        );
+      }
+
+      let body: { workloadId?: unknown; iterations?: unknown; payload?: unknown };
       try {
-        body = (await request.json()) as { workloadId?: unknown; iterations?: unknown };
+        body = JSON.parse(rawText) as { workloadId?: unknown; iterations?: unknown; payload?: unknown };
       } catch {
         return jsonResponse({ error: 'Invalid JSON request body.' }, 400);
       }
@@ -95,11 +105,16 @@ export default {
         return jsonResponse({ error: 'Field "iterations" must be a positive finite number.' }, 400);
       }
 
+      const uploadMode = body?.payload !== undefined && body?.payload !== null ? 'full-payload' : 'id-only';
       const workload = getWorkloadById(workloadId);
       const t0 = performance.now();
       const result = runJsCpuWorkload(workloadId, requestedIterations);
       const t1 = performance.now();
-      const edgeComputeMs = Math.max(result.durationMs, Number(Math.max(0.001, t1 - t0).toFixed(3)));
+      const rawDeltaMs = t1 - t0;
+      const edgeComputeClamped = rawDeltaMs === 0;
+      const edgeComputeMs = edgeComputeClamped
+        ? 0.001
+        : Math.max(result.durationMs, Number(Math.max(0.001, rawDeltaMs).toFixed(3)));
 
       const basePayload = {
         serverRuntime: 'cloudflare-workers',
@@ -107,15 +122,19 @@ export default {
         timestamp: new Date().toISOString(),
         workloadId: result.workloadId,
         backend: 'edge-worker-rtt',
+        uploadMode,
+        requestPayloadBytes,
         iterations: result.iterations,
         edgeComputeMs,
+        edgeComputeClamped,
         workloadPayloadBytes: workload.payloadBytes,
         responsePayloadBytes: 0,
-        opsPerSecond: result.opsPerSecond,
+        opsPerSecond: edgeComputeClamped ? 0 : result.opsPerSecond,
         checksum: result.checksum,
         resultSummary: result.resultSummary,
-        timingNote:
-          'Cloudflare Workers mitigates timing side-channels by clamping clock advancement during synchronous JS execution without I/O; client-side fetch duration reflects full network + TLS + serialization + Worker round-trip latency.'
+        timingNote: edgeComputeClamped
+          ? 'Cloudflare Workers freezes performance.now() during synchronous JS execution without I/O (clamped to 0ms / <1ms); client-side fetch duration reflects full upload + framing + Worker round-trip latency.'
+          : 'Measured synchronous edge execution duration alongside full client-side HTTP round-trip latency.'
       };
 
       // Converge exact UTF-8 byte length of the serialized response body.
@@ -131,7 +150,9 @@ export default {
         'Content-Type': 'application/json; charset=utf-8',
         'Cache-Control': 'no-store',
         'X-Edge-Colo': colo,
-        'X-Edge-Compute-Ms': String(edgeComputeMs)
+        'X-Edge-Compute-Ms': edgeComputeClamped ? '0 (clamped)' : String(edgeComputeMs),
+        'X-Edge-Upload-Mode': uploadMode,
+        'X-Edge-Upload-Bytes': String(requestPayloadBytes)
       });
       applySecurityHeaders(headers);
 
@@ -139,8 +160,11 @@ export default {
         JSON.stringify({
           event: 'edge-baseline',
           workloadId: result.workloadId,
+          uploadMode,
+          requestPayloadBytes,
           iterations: result.iterations,
           edgeComputeMs,
+          edgeComputeClamped,
           colo,
           checksum: result.checksum
         })
@@ -156,6 +180,10 @@ export default {
     // Serve static assets (including GET /, /index.html, /styles.css, /app.js, /lib/*) with explicit no-cache + CSP.
     const assetResponse = await env.ASSETS.fetch(request);
     const headers = new Headers(assetResponse.headers);
+    const ct = headers.get('Content-Type') || '';
+    if ((url.pathname === '/' || url.pathname.endsWith('.html')) && ct && !ct.toLowerCase().includes('charset=')) {
+      headers.set('Content-Type', 'text/html; charset=utf-8');
+    }
     headers.set('Cache-Control', 'no-cache');
     applySecurityHeaders(headers);
     return new Response(assetResponse.body, {

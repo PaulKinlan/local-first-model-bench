@@ -10,7 +10,9 @@ const root = path.resolve(here, '..');
 import {
   BENCH_WORKLOADS,
   WORKLOAD_IDS,
+  buildScaledEmbeddingBuffers,
   buildWasmDotModule,
+  classifyNielsenThreshold,
   dotI32Js,
   getEmbeddingBuffers,
   getPublicWorkloads,
@@ -19,6 +21,7 @@ import {
   instantiateWasmDotRunner,
   runJsCpuWorkload,
   scoreEmbeddingFromArrays,
+  serializeWorkloadPayload,
   summarizeBenchProfile
 } from '../public/lib/bench-suite.js';
 import worker from '../src/worker.ts';
@@ -132,7 +135,7 @@ test('summarizeBenchProfile enforces schema invariants, consistency checks, and 
     results: [{ ...jsRun, durationMs: 1.8 }, wasmLike, edgeLike]
   });
 
-  assert.equal(profile.schemaVersion, '1.0.0');
+  assert.equal(profile.schemaVersion, '1.1.0');
   assert.ok(!Number.isNaN(Date.parse(profile.generatedAt)));
   assert.equal(profile.userAgent, 'Node-Test-Agent/1.0');
   assert.equal(profile.capabilities.totalProbed, 5);
@@ -143,12 +146,22 @@ test('summarizeBenchProfile enforces schema invariants, consistency checks, and 
 
   assert.equal(profile.summary.fastestLocalBackend, 'wasm-i32');
   assert.equal(profile.summary.fastestLocalDurationMs, 0.45);
+  assert.equal(profile.summary.fastestLocalColdTotalMs, 0.45);
+  assert.equal(profile.summary.coldSetupErasesLocalWin, false);
+  assert.equal(profile.summary.nielsenThresholds.localColdTier, '<=100ms (instant)');
+  assert.equal(profile.summary.nielsenThresholds.edgeTier, '<=100ms (instant)');
   assert.equal(profile.summary.edgeRoundTripMs, 42.5);
   assert.equal(profile.summary.edgeComputeMs, 0.6);
   assert.equal(profile.summary.networkOverheadMs, 41.9);
   assert.equal(profile.summary.wasmSpeedupVsJs, 4);
   assert.ok(profile.summary.localVsEdgeSpeedup > 90);
   assert.match(profile.summary.verdict, /Local wasm-i32 completed in 0\.45 ms/);
+
+  // Verify single-backend workload does not falsely claim cross-backend parity verification
+  const singleBackendProfile = summarizeBenchProfile({
+    results: [jsRun]
+  });
+  assert.equal(singleBackendProfile.consistency.workloadsVerified, 0);
 
   // Verify checksum mismatch detection
   const mismatchedProfile = summarizeBenchProfile({
@@ -158,7 +171,19 @@ test('summarizeBenchProfile enforces schema invariants, consistency checks, and 
   assert.equal(mismatchedProfile.consistency.mismatches.length, 1);
   assert.equal(mismatchedProfile.consistency.mismatches[0].backend, 'wasm-i32');
 
-  // Verify falsification verdict when local execution is slower than Edge RTT
+  // Verify cold-setup falsification signal when warm local < Edge RTT but coldSetup + warm > Edge RTT
+  const coldErasedProfile = summarizeBenchProfile({
+    results: [
+      { ...jsRun, backend: 'webgpu-compute', durationMs: 2.0, coldSetupMs: 120.0 },
+      { ...edgeLike, durationMs: 35.0, edgeComputeMs: 0.5 }
+    ]
+  });
+  assert.equal(coldErasedProfile.summary.coldSetupErasesLocalWin, true);
+  assert.equal(coldErasedProfile.summary.fastestLocalColdTotalMs, 122.0);
+  assert.equal(coldErasedProfile.summary.nielsenThresholds.localColdTier, '<=1000ms (flow)');
+  assert.match(coldErasedProfile.summary.verdict, /Falsification signal: cold setup/);
+
+  // Verify falsification verdict when local warm execution is slower than Edge RTT
   const edgeFasterProfile = summarizeBenchProfile({
     results: [
       { ...jsRun, backend: 'wasm-i32', durationMs: 85.0, coldSetupMs: 12.5 },
@@ -166,7 +191,29 @@ test('summarizeBenchProfile enforces schema invariants, consistency checks, and 
     ]
   });
   assert.match(edgeFasterProfile.summary.verdict, /Edge was 3\.4x faster/);
-  assert.match(edgeFasterProfile.summary.verdict, /12\.50 ms cold setup/);
+  assert.equal(edgeFasterProfile.summary.fastestLocalColdTotalMs, 97.5);
+});
+
+test('buildScaledEmbeddingBuffers, serializeWorkloadPayload, and classifyNielsenThreshold behave deterministically', () => {
+  for (const n of [16, 256, 2048, 8192]) {
+    const buf = buildScaledEmbeddingBuffers(n, 256);
+    assert.equal(buf.candidateCount, n);
+    assert.equal(buf.dims, 256);
+    assert.equal(buf.candidateMatrix.length, n * 256);
+    assert.ok(buf.payloadBytes > n * 256 * 4);
+  }
+
+  for (const id of WORKLOAD_IDS) {
+    const payload = serializeWorkloadPayload(id);
+    assert.equal(payload.kind, id);
+    const bytes = new TextEncoder().encode(JSON.stringify(payload)).byteLength;
+    assert.ok(bytes > 1000, `${id} serialized payload should exceed 1 KB (got ${bytes})`);
+  }
+
+  assert.equal(classifyNielsenThreshold(12), '<=100ms (instant)');
+  assert.equal(classifyNielsenThreshold(450), '<=1000ms (flow)');
+  assert.equal(classifyNielsenThreshold(1250), '>1000ms (attention break)');
+  assert.equal(classifyNielsenThreshold(null), 'unmeasured');
 });
 
 test('Worker routes serve workloads, deterministic edge baseline, no-cache static assets, and strict CSP headers', async () => {
@@ -180,7 +227,7 @@ test('Worker routes serve workloads, deterministic edge baseline, no-cache stati
           return new Response('Not found', { status: 404 });
         }
         const contentType = rel.endsWith('.html')
-          ? 'text/html; charset=utf-8'
+          ? 'text/html'
           : rel.endsWith('.css')
             ? 'text/css; charset=utf-8'
             : 'application/javascript; charset=utf-8';
@@ -220,10 +267,25 @@ test('Worker routes serve workloads, deterministic edge baseline, no-cache stati
     assert.ok(routes.includes(required), `wrangler.jsonc run_worker_first must include ${required}`);
   }
 
-  // Verify public/index.html top-to-bottom flow and zero inline script / on*= handlers
+  // Verify GET / enforces charset=utf-8 on HTML
+  const rootRes = await worker.fetch(new Request('https://example.test/'), mockEnv);
+  assert.equal(rootRes.headers.get('content-type'), 'text/html; charset=utf-8');
+
+  // Verify public/index.html top-to-bottom flow, zero inline script / on*= handlers,
+  // responsive @container diagram (zero <svg><text>), and target="_blank" rel="noopener noreferrer" on external links
   const indexHtml = fs.readFileSync(path.join(root, 'public/index.html'), 'utf8');
   assert.equal(/<script(?![^>]*\bsrc=)[^>]*>/i.test(indexHtml), false, 'Inline <script> is forbidden');
   assert.equal(/\son[a-z]+\s*=/i.test(indexHtml), false, 'Inline on*= attribute is forbidden');
+  assert.equal(/<svg[\s\S]*?<text\b/i.test(indexHtml), false, 'Static <svg><text> diagrams are forbidden');
+  assert.ok(indexHtml.includes('class="diagram-card"'), 'Responsive HTML/CSS diagram card must be present');
+
+  const extLinks = indexHtml.match(/<a\b[^>]*href="https?:\/\/[^"]+"[^>]*>/gi) || [];
+  assert.ok(extLinks.length >= 7);
+  for (const tag of extLinks) {
+    assert.ok(/target="_blank"/i.test(tag), `External link missing target="_blank": ${tag}`);
+    assert.ok(/rel="[^"]*noopener[^"]*noreferrer[^"]*"/i.test(tag), `External link missing rel="noopener noreferrer": ${tag}`);
+  }
+
   const demoIdx = indexHtml.indexOf('id="live-demo"');
   const devIdx = indexHtml.indexOf('id="developer-code"');
   assert.ok(demoIdx > 0 && devIdx > 0 && demoIdx < devIdx, 'Live demo must precede #developer-code');
@@ -253,7 +315,56 @@ test('Worker routes serve workloads, deterministic edge baseline, no-cache stati
   assert.equal(edgeJson.responsePayloadBytes, new TextEncoder().encode(rawBody).byteLength);
   assert.ok(edgeJson.edgeComputeMs > 0);
 
-  // Error statuses
+  // POST /api/edge-baseline with real full-payload upload
+  const fullPayload = serializeWorkloadPayload('embedding-cosine-4k');
+  const fullUploadRes = await worker.fetch(
+    new Request('https://example.test/api/edge-baseline', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ workloadId: 'embedding-cosine-4k', iterations: 10, payload: fullPayload })
+    }),
+    mockEnv
+  );
+  assert.equal(fullUploadRes.status, 200);
+  const fullUploadJson = await fullUploadRes.json();
+  assert.equal(fullUploadJson.uploadMode, 'full-payload');
+  assert.ok(fullUploadJson.requestPayloadBytes > 10000);
+  assert.equal(fullUploadRes.headers.get('x-edge-upload-mode'), 'full-payload');
+
+  // Error statuses: malformed JSON (400), non-positive/NaN iterations (400), unknown API route (404), bad workload (400), wrong method (405)
+  const badJsonRes = await worker.fetch(
+    new Request('https://example.test/api/edge-baseline', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{invalid-json'
+    }),
+    mockEnv
+  );
+  assert.equal(badJsonRes.status, 400);
+
+  const badIterRes = await worker.fetch(
+    new Request('https://example.test/api/edge-baseline', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ workloadId: 'doc-triage-2k', iterations: 0 })
+    }),
+    mockEnv
+  );
+  assert.equal(badIterRes.status, 400);
+
+  const nanIterRes = await worker.fetch(
+    new Request('https://example.test/api/edge-baseline', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ workloadId: 'doc-triage-2k', iterations: 'not-a-number' })
+    }),
+    mockEnv
+  );
+  assert.equal(nanIterRes.status, 400);
+
+  const unknownApiRes = await worker.fetch(new Request('https://example.test/api/unknown'), mockEnv);
+  assert.equal(unknownApiRes.status, 404);
+
   const badWorkloadRes = await worker.fetch(
     new Request('https://example.test/api/edge-baseline', {
       method: 'POST',

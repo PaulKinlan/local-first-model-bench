@@ -14,17 +14,17 @@
   <header class="topbar">
     <div class="topbar-inner">
       <nav class="breadcrumb" aria-label="Related essays and specification links">
-        <a href="https://aifoc.us/">aifoc.us</a>
+        <a href="https://aifoc.us/" target="_blank" rel="noopener noreferrer">aifoc.us</a>
         <span aria-hidden="true">/</span>
-        <a href="https://aifoc.us/latency/">latency</a>
+        <a href="https://aifoc.us/latency/" target="_blank" rel="noopener noreferrer">latency</a>
         <span aria-hidden="true">/</span>
-        <a href="https://aifoc.us/on-device/">on-device</a>
+        <a href="https://aifoc.us/on-device/" target="_blank" rel="noopener noreferrer">on-device</a>
       </nav>
       <div class="topbar-links">
-        <a href="https://github.com/PaulKinlan/local-first-model-bench">GitHub</a>
-        <a href="https://developer.mozilla.org/en-US/docs/Web/API/WebGPU_API">WebGPU Spec</a>
-        <a href="https://developer.mozilla.org/en-US/docs/Web/API/Summarizer">Summarizer Spec</a>
-        <a href="https://developer.mozilla.org/en-US/docs/WebAssembly">WebAssembly Spec</a>
+        <a href="https://github.com/PaulKinlan/local-first-model-bench" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://developer.mozilla.org/en-US/docs/Web/API/WebGPU_API" target="_blank" rel="noopener noreferrer">WebGPU Spec</a>
+        <a href="https://developer.mozilla.org/en-US/docs/Web/API/Summarizer" target="_blank" rel="noopener noreferrer">Summarizer Spec</a>
+        <a href="https://developer.mozilla.org/en-US/docs/WebAssembly" target="_blank" rel="noopener noreferrer">WebAssembly Spec</a>
       </div>
     </div>
   </header>
@@ -34,10 +34,11 @@
       <p class="eyebrow">Web &times; AI Architecture Lab · Local Compute</p>
       <h1 id="page-title">Local-First Model Latency &amp; Capability Bench</h1>
       <p class="lead">
-        Probes live browser compute APIs (<code>WebGPU</code>, <code>WebNN</code>, Chrome Built-in
-        <code>LanguageModel</code> / <code>Summarizer</code>, and <code>WebAssembly</code>) and races identical
-        deterministic workloads locally against a Cloudflare Worker <code>/api/edge-baseline</code> endpoint,
-        separating cold setup latency, warm compute time, and network/TLS round-trip overhead.
+        Probes and executes live browser compute APIs (<code>WebGPU</code>, <code>WebNN</code>, Chrome Built-in
+        <code>LanguageModel</code> / <code>Summarizer</code>, and <code>WebAssembly</code>) and races deterministic
+        micro-kernel workloads locally against a Cloudflare Worker <code>/api/edge-baseline</code> endpoint with
+        toggleable full-payload uploads, measuring cold setup + warm execution against Jakob Nielsen's
+        <code>100 ms</code> / <code>1,000 ms</code> latency thresholds.
       </p>
     </section>
 
@@ -46,23 +47,26 @@
         <div class="why-callout-item">
           <span class="why-label">Hypothesis</span>
           <p>
-            Running lightweight workloads directly on client WebAssembly, WebGPU, or Chrome Built-in AI beats edge
-            HTTP round-trips on tail interactivity once shader warm-up and cold-load bytes are accounted for.
+            Running lightweight workloads directly on client WebAssembly, WebGPU, WebNN, or Chrome Built-in AI beats
+            edge HTTP round-trips on tail interactivity once shader/session warm-up and full payload upload bytes are
+            accounted for.
           </p>
         </div>
         <div class="why-callout-item">
           <span class="why-label">Confirm / Falsify Signals</span>
           <p>
-            <strong>Confirm:</strong> warm local execution finishes below <code>/api/edge-baseline</code> RTT with
-            identical FNV-1a checksums. <strong>Falsify:</strong> cold shader/module setup latency or weak client
-            adapters erase local wins relative to edge responses.
+            <strong>Confirm:</strong> local cold-total and warm execution finish below <code>/api/edge-baseline</code>
+            RTT and Nielsen's <code>100 ms</code> threshold with matching FNV-1a checksums. <strong>Falsify:</strong>
+            cold setup latency, small-batch GPU readback, or absent browser APIs erase local wins.
           </p>
         </div>
         <div class="why-callout-item">
           <span class="why-label">What to Try</span>
           <p>
-            Click <strong>1. Probe Device Capabilities</strong>, run <strong>2. Run Local Wasm vs. JS vs. Edge Worker Race</strong>
-            across workloads to inspect warm compute vs. cold setup and RTT, then click <strong>3. Export Portable JSON Profile</strong>.
+            1. Inspect the auto-run baseline race and toggle <strong>Upload full corpus in POST body</strong> vs.
+            ID-only. 2. Run the <strong>WebGPU N=16..8192 Scale Sweep</strong> to see where GPU compute overtakes Wasm.
+            3. Run live <strong>LanguageModel</strong>, <strong>Summarizer</strong>, or <strong>WebNN</strong> paths
+            when exposed in your browser.
           </p>
         </div>
       </div>
@@ -70,6 +74,7 @@
 
     <nav class="lab-jump-bar" aria-label="Quick section navigation">
       <a class="jump-pill jump-pill-demo" href="#live-demo">&#9654; Live Benchmark Harness</a>
+      <a class="jump-pill jump-pill-code" href="#architecture-diagram">&#9635; Architecture</a>
       <a class="jump-pill jump-pill-code" href="#developer-code">&lt;/&gt; How This Is Set Up</a>
     </nav>
 
@@ -78,8 +83,8 @@
     <section class="controls-panel" aria-labelledby="try-heading">
       <div class="panel-header">
         <div>
-          <p class="eyebrow">Interactive Harness</p>
-          <h2 id="try-heading">Run Hardware Probes &amp; Latency Race</h2>
+          <p class="eyebrow">Interactive Harness · Micro-Kernel Compute vs. Edge HTTP RTT Baseline</p>
+          <h2 id="try-heading">Run Hardware Probes, Payload Upload Race &amp; GPU Scale Sweep</h2>
         </div>
         <button type="button" class="btn-secondary" popovertarget="timing-note-popover">
           Clock &amp; Parity Notes
@@ -89,19 +94,19 @@
       <div id="timing-note-popover" popover="auto" class="note-popover">
         <h3>Measurement &amp; Parity Notes</h3>
         <p>
-          <strong>Deterministic Parity:</strong> <code>JS CPU</code>, <code>Wasm dot_i32</code>, <code>WebGPU</code>,
-          and <code>POST /api/edge-baseline</code> compute identical 32-bit FNV-1a checksums across the selected
-          corpus so timings represent equivalent numeric work.
+          <strong>Deterministic Parity:</strong> <code>JS CPU</code>, <code>Wasm dot_i32</code>, <code>WebGPU</code>
+          (including JS cosine + checksum post-processing inside <code>durationMs</code>), and
+          <code>POST /api/edge-baseline</code> compute identical 32-bit FNV-1a checksums across the selected corpus.
         </p>
         <p>
-          <strong>Cold Setup vs. Warm Execution:</strong> Wasm instantiation and WebGPU device/pipeline compilation
-          are measured separately in <code>Cold Setup (ms)</code> so first-run warm-up cost is visible alongside
-          steady-state loop latency.
+          <strong>Cold Setup + Nielsen Thresholds:</strong> Wasm instantiation, persistent WebGPU device/pipeline
+          compile, and Built-in AI session creation are measured in <code>Cold Setup (ms)</code> and included in the
+          verdict alongside Jakob Nielsen's <code>100 ms</code> (instant) and <code>1,000 ms</code> (flow) budgets.
         </p>
         <p>
-          <strong>Worker Clock Granularity:</strong> Cloudflare Workers clamps timer advancement during synchronous
-          CPU execution without I/O to mitigate timing side-channels. Client-observed <code>edgeRoundTripMs</code>
-          records wall-clock fetch latency including TLS, framing, Worker compute, and response parsing.
+          <strong>Worker Clock Clamping:</strong> Cloudflare Workers freezes <code>performance.now()</code> during
+          synchronous JS execution without I/O to mitigate timing side-channels. When clamped, Worker compute is labeled
+          <code>clamped (&lt;1ms on CF Workers)</code> rather than reported as measured CPU speed.
         </p>
       </div>
 
@@ -110,10 +115,13 @@
           1. Probe Device Capabilities
         </button>
         <button type="button" id="btn-race" class="btn-primary">
-          2. Run Local Wasm vs. JS vs. Edge Worker Race
+          2. Run Local vs. Edge Race
+        </button>
+        <button type="button" id="btn-gpu-sweep" class="btn-secondary">
+          3. WebGPU N=16..8192 Scale Sweep
         </button>
         <button type="button" id="btn-export" class="btn-secondary">
-          3. Export Portable JSON Profile
+          4. Export JSON Profile
         </button>
       </div>
 
@@ -130,10 +138,33 @@
           <label for="iterations-input">Iterations</label>
           <input id="iterations-input" name="iterations" type="number" min="1" max="500" value="60">
         </div>
-        <div class="field field-action">
-          <button type="button" id="btn-summarizer" class="btn-secondary" disabled>
+        <div class="field field-toggle">
+          <label class="checkbox-label" for="upload-payload-toggle">
+            <input id="upload-payload-toggle" type="checkbox" checked>
+            <span>Upload full corpus in POST body</span>
+          </label>
+          <span class="field-hint" id="upload-mode-hint">Sends real corpus bytes to /api/edge-baseline (uncheck for ID-only)</span>
+        </div>
+      </div>
+
+      <div class="runtime-exec-bar" aria-label="On-device ML and Built-in AI execution paths">
+        <div class="runtime-exec-item">
+          <button type="button" id="btn-prompt-api" class="btn-secondary btn-small" disabled>
+            Run Built-in LanguageModel (Streaming TTFT)
+          </button>
+          <span id="badge-prompt-fallback" class="badge badge-neutral">Probing LanguageModel...</span>
+        </div>
+        <div class="runtime-exec-item">
+          <button type="button" id="btn-webnn" class="btn-secondary btn-small" disabled>
+            Run WebNN Graph (matmul + relu)
+          </button>
+          <span id="badge-webnn-fallback" class="badge badge-neutral">Probing WebNN...</span>
+        </div>
+        <div class="runtime-exec-item">
+          <button type="button" id="btn-summarizer" class="btn-secondary btn-small" disabled>
             Run Chrome Summarizer Pass
           </button>
+          <span id="badge-summarizer-fallback" class="badge badge-neutral">Probing Summarizer...</span>
         </div>
       </div>
 
@@ -152,14 +183,14 @@
 
     <section class="results-section" aria-labelledby="results-heading">
       <div class="section-head">
-        <h2 id="results-heading">Execution Latency &amp; Round-Trip Breakdown</h2>
-        <span id="parity-badge" class="badge badge-neutral">Awaiting benchmark run</span>
+        <h2 id="results-heading">Micro-Kernel Compute vs. Edge HTTP RTT Breakdown</h2>
+        <span id="parity-badge" class="badge badge-neutral">Running initial lightweight pass...</span>
       </div>
 
       <div id="kpi-strip" class="kpi-strip" aria-live="polite"></div>
 
       <div id="chart-container" class="chart-card">
-        <p class="empty-state">Click <strong>Run Local Wasm vs. JS vs. Edge Worker Race</strong> to chart execution latency vs. Edge RTT.</p>
+        <p class="empty-state">Running initial lightweight benchmark pass...</p>
       </div>
 
       <div class="table-wrap">
@@ -167,29 +198,52 @@
           <thead>
             <tr>
               <th scope="col">Backend</th>
-              <th scope="col">Workload</th>
-              <th scope="col">Iters</th>
-              <th scope="col">Observed Total (ms)</th>
-              <th scope="col">Compute Only (ms)</th>
+              <th scope="col" class="col-hide-sm">Workload</th>
+              <th scope="col" class="col-hide-sm">Iters</th>
+              <th scope="col">Warm / RTT (ms)</th>
               <th scope="col">Cold Setup (ms)</th>
-              <th scope="col">Throughput (ops/s)</th>
-              <th scope="col">Payload / Binary</th>
+              <th scope="col">Cold Total (ms)</th>
+              <th scope="col" class="col-hide-sm">Compute / Clock</th>
+              <th scope="col">Wire / Binary</th>
               <th scope="col">Checksum</th>
               <th scope="col">Parity</th>
             </tr>
           </thead>
           <tbody id="results-tbody">
             <tr>
-              <td colspan="10" class="table-empty">No execution rows recorded yet.</td>
+              <td colspan="10" class="table-empty">Running initial lightweight pass...</td>
             </tr>
           </tbody>
         </table>
       </div>
 
-      <div id="summarizer-output-card" class="summarizer-card" hidden>
-        <h3>Chrome Built-in Summarizer Output</h3>
-        <p id="summarizer-meta" class="summarizer-meta"></p>
-        <p id="summarizer-text" class="summarizer-text"></p>
+      <div id="gpu-sweep-card" class="runtime-card" hidden>
+        <div class="section-head">
+          <h3>WebGPU Persistent-Device Compute Scale Sweep (<code>N = 16 .. 8,192</code> candidates &times; 256 dims)</h3>
+          <span id="gpu-sweep-badge" class="badge badge-neutral">Pending</span>
+        </div>
+        <p id="gpu-sweep-summary" class="summarizer-meta"></p>
+        <div class="table-wrap">
+          <table class="results-table">
+            <thead>
+              <tr>
+                <th scope="col">Candidates (N)</th>
+                <th scope="col">Matrix Size</th>
+                <th scope="col">Workgroups (@64)</th>
+                <th scope="col">Wasm CPU (ms)</th>
+                <th scope="col">WebGPU Warm + Readback (ms)</th>
+                <th scope="col">Winner / Crossover</th>
+              </tr>
+            </thead>
+            <tbody id="gpu-sweep-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div id="ai-runtime-card" class="runtime-card" hidden>
+        <h3 id="ai-runtime-title">On-Device ML / Built-in AI Execution Output</h3>
+        <p id="ai-runtime-meta" class="summarizer-meta"></p>
+        <p id="ai-runtime-text" class="summarizer-text"></p>
       </div>
     </section>
 
@@ -215,7 +269,7 @@
         </details>
 
         <details name="wire">
-          <summary>Compiled Wasm (<code>dot_i32</code>) &amp; WebGPU WGSL Compute Source</summary>
+          <summary>Compiled Wasm (<code>dot_i32</code>) &amp; Multi-Workgroup Non-Eliminable WGSL Source</summary>
           <div class="details-body">
             <pre tabindex="0" class="code-view"><code id="kernel-source-code" data-lang="wgsl">Initializing Wasm binary inspector...</code></pre>
           </div>
@@ -223,54 +277,84 @@
       </div>
     </section>
 
-    <figure class="diagram-figure">
-      <svg class="arch-diagram" viewBox="0 0 920 220" role="img" aria-labelledby="arch-title arch-desc">
-        <title id="arch-title">Local-First Benchmark Execution Flow</title>
-        <desc id="arch-desc">
-          Workload Corpus feeds four execution targets (JS CPU, Wasm Kernel, WebGPU or Built-in AI,
-          and Edge Worker RTT), which converge into a Latency and Payload Telemetry Profile.
-        </desc>
+    <figure id="architecture-diagram" class="diagram-card" aria-labelledby="arch-title">
+      <div class="arch-head">
+        <span class="arch-kicker">Architecture</span>
+        <span id="arch-title" class="arch-heading">Local-first capability probing, multi-target execution &amp; cold-vs-warm latency verdict</span>
+      </div>
 
-        <rect x="16" y="56" width="190" height="108" rx="6" class="svg-box svg-box-accent" />
-        <text x="111" y="90" text-anchor="middle" class="svg-title">Workload Corpus</text>
-        <text x="111" y="112" text-anchor="middle" class="svg-meta">doc-triage-2k</text>
-        <text x="111" y="130" text-anchor="middle" class="svg-meta">embedding-cosine-4k</text>
-        <text x="111" y="148" text-anchor="middle" class="svg-meta">json-extract-batch</text>
+      <div class="arch-origin-zone">
+        <div class="arch-zone-label">Inside Browser Origin · Deterministic Corpus + Hardware Probes</div>
+        <div class="arch-flow">
+          <section class="arch-node arch-node-input" aria-label="Workload corpus">
+            <span class="arch-node-tag">Corpus</span>
+            <h3 class="arch-node-title">Deterministic Workloads</h3>
+            <code class="arch-code-pill">embedding-cosine-4k · doc-triage-2k</code>
+            <ul class="arch-bullets">
+              <li><code>json-extract-batch</code> (24 records)</li>
+              <li>Scaled <code>N=16..8192</code> GPU sweep matrices</li>
+            </ul>
+          </section>
 
-        <line x1="206" y1="110" x2="262" y2="110" class="svg-line" />
-        <line x1="262" y1="34" x2="262" y2="186" class="svg-line" />
-        <line x1="262" y1="34" x2="292" y2="34" class="svg-line" />
-        <line x1="262" y1="84" x2="292" y2="84" class="svg-line" />
-        <line x1="262" y1="136" x2="292" y2="136" class="svg-line" />
-        <line x1="262" y1="186" x2="292" y2="186" class="svg-line" />
+          <div class="arch-connector" aria-hidden="true">
+            <span class="arch-edge-label">Dispatch</span>
+            <svg class="arch-arrow" viewBox="0 0 24 24" width="20" height="20" fill="none">
+              <path d="M12 4v14m0 0-5-5m5 5 5-5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </div>
 
-        <rect x="292" y="14" width="290" height="40" rx="5" class="svg-box" />
-        <text x="437" y="39" text-anchor="middle" class="svg-node">JS CPU (Int32Array + Math.imul)</text>
+          <section class="arch-node arch-node-local" aria-label="Local browser compute targets">
+            <span class="arch-node-tag">Local Targets</span>
+            <h3 class="arch-node-title">Client Compute &amp; On-Device APIs</h3>
+            <ol class="arch-steps">
+              <li><code>JS CPU</code> + <code>Wasm dot_i32</code> (reused <code>Int32Array</code> view)</li>
+              <li><code>WebGPU</code> persistent <code>GPUDevice</code> + <code>@workgroup_size(64)</code></li>
+              <li><code>WebNN</code> <code>MLGraph</code> (<code>matmul + relu</code>) when exposed</li>
+              <li><code>LanguageModel</code> streaming TTFT &amp; <code>Summarizer</code></li>
+            </ol>
+          </section>
 
-        <rect x="292" y="64" width="290" height="40" rx="5" class="svg-box svg-box-local" />
-        <text x="437" y="89" text-anchor="middle" class="svg-node">Wasm Kernel (dot_i32 Linear Memory)</text>
+          <div class="arch-connector" aria-hidden="true">
+            <span class="arch-edge-label">Compare</span>
+            <svg class="arch-arrow" viewBox="0 0 24 24" width="20" height="20" fill="none">
+              <path d="M12 4v14m0 0-5-5m5 5 5-5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </div>
 
-        <rect x="292" y="116" width="290" height="40" rx="5" class="svg-box svg-box-local" />
-        <text x="437" y="141" text-anchor="middle" class="svg-node">WebGPU WGSL / Built-in AI Probe</text>
+          <div class="arch-outcomes" aria-label="Telemetry verdict outcomes">
+            <section class="arch-node arch-node-allow" aria-label="Local win within budget">
+              <span class="arch-status arch-status-allow">LOCAL &le; EDGE</span>
+              <h3 class="arch-node-title">Parity &amp; Nielsen Budget</h3>
+              <code class="arch-code-pill arch-code-allow">coldSetup + warm &le; RTT</code>
+              <div class="arch-chip-row" aria-label="Verification metrics">
+                <span class="arch-chip">FNV-1a parity</span>
+                <span class="arch-chip">&le;100ms instant</span>
+                <span class="arch-chip">&le;1000ms flow</span>
+              </div>
+            </section>
 
-        <rect x="292" y="166" width="290" height="40" rx="5" class="svg-box svg-box-edge" />
-        <text x="437" y="191" text-anchor="middle" class="svg-node">Edge Worker RTT (POST /api/edge-baseline)</text>
+            <section class="arch-node arch-node-deny" aria-label="Cold setup falsification">
+              <span class="arch-status arch-status-deny">FALSIFY SIGNAL</span>
+              <h3 class="arch-node-title">Cold Setup / Readback Cost</h3>
+              <code class="arch-code-pill arch-code-deny">coldSetup + warm &gt; RTT</code>
+              <p class="arch-note">Flags when device/pipeline compile, small-batch GPU readback, or missing APIs erase local wins.</p>
+            </section>
+          </div>
+        </div>
+      </div>
 
-        <line x1="582" y1="34" x2="622" y2="34" class="svg-line" />
-        <line x1="582" y1="84" x2="622" y2="84" class="svg-line" />
-        <line x1="582" y1="136" x2="622" y2="136" class="svg-line" />
-        <line x1="582" y1="186" x2="622" y2="186" class="svg-line" />
-        <line x1="622" y1="34" x2="622" y2="186" class="svg-line" />
-        <line x1="622" y1="110" x2="658" y2="110" class="svg-line" />
+      <section class="arch-worker-bar" aria-label="Cloudflare Edge Worker baseline">
+        <div class="arch-worker-head">
+          <h3 class="arch-worker-title">Cloudflare Edge Worker <code class="arch-inline-file">src/worker.ts</code></h3>
+          <span class="arch-worker-badge">POST /api/edge-baseline</span>
+        </div>
+        <p class="arch-worker-desc">
+          Accepts either full corpus JSON payloads (measuring exact UTF-8 uplink bytes) or ID-only requests, computes matching FNV-1a checksums, and flags <code>edgeComputeClamped</code> honestly whenever Workers freezes <code>performance.now()</code> without I/O.
+        </p>
+      </section>
 
-        <rect x="658" y="48" width="246" height="124" rx="6" class="svg-box svg-box-dark" />
-        <text x="781" y="82" text-anchor="middle" class="svg-title-dark">Latency &amp; Payload</text>
-        <text x="781" y="102" text-anchor="middle" class="svg-title-dark">Telemetry Profile</text>
-        <text x="781" y="128" text-anchor="middle" class="svg-meta-dark">FNV-1a Checksum Parity</text>
-        <text x="781" y="148" text-anchor="middle" class="svg-meta-dark">Compute vs. Network RTT Delta</text>
-      </svg>
       <figcaption>
-        Figure 1: Standardized benchmark corpus executed identically across local browser targets and a Cloudflare Worker baseline.
+        Standardized workloads run locally across JS, Wasm, persistent-device WebGPU, WebNN, and Built-in AI alongside a toggleable full-payload Edge Worker baseline.
       </figcaption>
     </figure>
 
@@ -280,8 +364,9 @@
         <h2>Capability Probing, Checksum Parity &amp; Edge Baseline</h2>
         <p class="blueprint-intro">
           Selecting between <code>WebGPU</code>, <code>WebNN</code>, Chrome Built-in AI (<code>LanguageModel</code> and
-          <code>Summarizer</code>), <code>WebAssembly</code>, and edge HTTP endpoints requires measuring the active
-          browser's exposed APIs alongside checksum-verified edge round-trip timing.
+          <code>Summarizer</code>), <code>WebAssembly</code>, and edge HTTP endpoints requires measuring live
+          capabilities, cold setup costs, full payload upload bytes, and checksum-verified latency against Nielsen's
+          <code>100 ms</code> / <code>1,000 ms</code> thresholds.
         </p>
         <div class="blueprint-files" aria-label="Implementation source files">
           <span class="blueprint-files-label">Source files:</span>
@@ -294,90 +379,64 @@
       <div class="blueprint-compare">
         <div class="blueprint-col">
           <span class="blueprint-col-label blueprint-label-today">Single-endpoint assumption</span>
-          <pre class="code-view blueprint-code" tabindex="0"><code data-lang="js">// Hardcodes one remote endpoint; pays full TLS + network RTT every call
+          <pre class="code-view blueprint-code" tabindex="0"><code data-lang="js">// Hardcodes one remote endpoint; pays full upload + network RTT every call
 async function scoreDocuments(corpus) {
   const res = await fetch("https://api.example.com/score", {
     method: "POST",
     body: JSON.stringify({ corpus })
   });
-  // Never probes navigator.gpu, navigator.ml, Summarizer, or local Wasm parity
+  // Never probes navigator.gpu, navigator.ml, LanguageModel, or local Wasm parity
   return res.json();
 }</code></pre>
         </div>
         <div class="blueprint-col">
           <span class="blueprint-col-label blueprint-label-future">Capability-gated benchmark &amp; parity check</span>
           <pre class="code-view blueprint-code" tabindex="0"><code data-lang="js">// public/app.js &amp; public/lib/bench-suite.js — capability-gated race &amp; parity
-await probeCapabilities(); // Probes navigator.gpu, navigator.ml, LanguageModel, Summarizer, Wasm
+await probeCapabilities(); // Probes WebGPU, WebNN, LanguageModel, Summarizer, Wasm
 const runRows = [
   runJsCpuWorkload(workloadId, iterations),
-  state.wasmRunner.runWorkload(workloadId, iterations) // dot_i32 over 256 KiB linear memory
+  state.wasmRunner.runWorkload(workloadId, iterations) // dot_i32 + reused Int32Array view
 ];
 if (state.gpuAdapter &amp;&amp; workloadId === "embedding-cosine-4k") {
-  runRows.push(await runWebGpuEmbeddingPass(iterations)); // WGSL @compute @workgroup_size(32)
+  runRows.push(await runWebGpuEmbeddingPass(iterations)); // persistent GPUDevice, @workgroup_size(64)
 }
-runRows.push(await runEdgeBaseline(workloadId, iterations)); // POST /api/edge-baseline RTT
+runRows.push(await runEdgeBaseline(workloadId, iterations, uploadFullPayload));
 const profile = summarizeBenchProfile({
   userAgent: navigator.userAgent, capabilities: state.capabilities, results: runRows
 });</code></pre>
         </div>
       </div>
       <details class="blueprint-details blueprint-setup">
-        <summary>Complete Page Setup: HTML Selectors, Workload Corpus &amp; Worker Baseline Route</summary>
+        <summary>Complete Page Setup: Full-Payload Upload, Persistent WebGPU Sweep &amp; Verdict Logic</summary>
         <p class="blueprint-setup-note">
-          Matches the live selectors in <code>public/index.html</code>, workload definitions and <code>instantiateWasmDotRunner()</code> in <code>public/lib/bench-suite.js</code>, capability probes in <code>public/app.js</code>, and <code>POST /api/edge-baseline</code> in <code>src/worker.ts</code>.
+          Matches the live selectors in <code>public/index.html</code>, <code>serializeWorkloadPayload()</code> &amp; <code>summarizeBenchProfile()</code> in <code>public/lib/bench-suite.js</code>, persistent GPU / WebNN / LanguageModel runners in <code>public/app.js</code>, and <code>POST /api/edge-baseline</code> in <code>src/worker.ts</code>.
         </p>
-        <pre class="code-view blueprint-code" tabindex="0"><code data-lang="js">&lt;!-- 1. Page HTML Setup (public/index.html) --&gt;
-&lt;select id="workload-select" name="workloadId"&gt;
-  &lt;option value="embedding-cosine-4k"&gt;embedding-cosine-4k — Embedding Cosine Matrix (4,096 dims)&lt;/option&gt;
-  &lt;option value="doc-triage-2k"&gt;doc-triage-2k — Document Triage (2 KB corpus)&lt;/option&gt;
-  &lt;option value="json-extract-batch"&gt;json-extract-batch — JSON Schema Extraction Batch (24 records)&lt;/option&gt;
-&lt;/select&gt;
-&lt;input id="iterations-input" name="iterations" type="number" min="1" max="500" value="60"&gt;
-&lt;div id="probe-grid" class="probe-grid"&gt;&lt;/div&gt;
-&lt;tbody id="results-tbody"&gt;&lt;/tbody&gt;
-&lt;script type="module" src="/app.js"&gt;&lt;/script&gt;
+        <pre class="code-view blueprint-code" tabindex="0"><code data-lang="js">// 1. Full-payload upload toggle (public/app.js -> POST /api/edge-baseline)
+const reqPayload = uploadFullPayload
+  ? { workloadId, iterations, payload: serializeWorkloadPayload(workloadId) }
+  : { workloadId, iterations };
 
-// 2. Concrete Workload Corpus &amp; Wasm Binary Runner (public/lib/bench-suite.js)
-export const BENCH_WORKLOADS = Object.freeze({
-  "embedding-cosine-4k": Object.freeze({
-    id: "embedding-cosine-4k",
-    label: "Embedding Cosine Matrix (4,096 dims)",
-    kind: "vector-similarity",
-    defaultIterations: 60,
-    vectorDims: EMBEDDING_DATA.dims,
-    itemCount: EMBEDDING_DATA.candidateCount,
-    payloadBytes: EMBEDDING_DATA.candidateMatrix.byteLength + EMBEDDING_DATA.queryVec.byteLength,
-    data: EMBEDDING_DATA
-  })
-});
-// instantiateWasmDotRunner() measures coldSetupMs for buildWasmDotModule() + WebAssembly.instantiate()
+// 2. Persistent GPUDevice + multi-workgroup non-eliminable WGSL (@workgroup_size(64))
+// Dispatches Math.ceil((candidateCount + 1) / 64) workgroups across N = 16..8192
+// and includes JS cosine/checksum post-processing inside durationMs.
 
-// 3. Capability Probes &amp; Edge Baseline Route (public/app.js + src/worker.ts)
-const adapter = await navigator.gpu?.requestAdapter();
-const hasWebNn = "ml" in navigator &amp;&amp; Boolean(navigator.ml);
-const promptApi = globalThis.LanguageModel || globalThis.ai?.languageModel;
-const promptAvail = promptApi?.availability ? await promptApi.availability() : "absent";
-const summarizerApi = globalThis.Summarizer || globalThis.ai?.summarizer;
-const summarizerAvail = summarizerApi?.availability ? await summarizerApi.availability() : "absent";
-state.wasmRunner = await instantiateWasmDotRunner();
-const jsRow = runJsCpuWorkload(workloadId, iterations);
-const wasmRow = state.wasmRunner.runWorkload(workloadId, iterations);
-const edgeRow = await runEdgeBaseline(workloadId, iterations);
-// src/worker.ts POST /api/edge-baseline runs runJsCpuWorkload(workloadId, requestedIterations)
-// and returns X-Edge-Colo + X-Edge-Compute-Ms so the client separates Worker CPU time from HTTP RTT.</code></pre>
+// 3. Cold-setup + Nielsen 100ms / 1000ms verdict (public/lib/bench-suite.js)
+const fastestLocalColdTotalMs = fastestLocalDurationMs + fastestLocalColdSetupMs;
+const coldSetupErasesLocalWin =
+  fastestLocalDurationMs &lt;= edgeRoundTripMs &amp;&amp; fastestLocalColdTotalMs &gt; edgeRoundTripMs;</code></pre>
       </details>
       <div class="blueprint-shifts">
         <div class="blueprint-shift-card">
           <span class="blueprint-shift-label">What is removed</span>
-          <p>Guesswork about whether <code>WebGPU</code>, <code>WebNN</code>, <code>Wasm</code>, or Built-in AI APIs are exposed on a visitor's hardware or beat an edge HTTP round-trip.</p>
+          <p>Guesswork about whether <code>WebGPU</code>, <code>WebNN</code>, <code>Wasm</code>, or Built-in AI APIs are exposed on a visitor's hardware or beat a full-payload edge HTTP round-trip.</p>
         </div>
         <div class="blueprint-shift-card">
           <span class="blueprint-shift-label">What becomes explicit</span>
-          <p>Live capability probes, cold setup vs. warm execution timings, 32-bit FNV-1a checksum parity across JS/Wasm/WGSL/Edge targets, and <code>edgeComputeMs</code> vs. client RTT separation.</p>
+          <p>Cold setup + warm total latency against Nielsen's <code>100 ms</code> / <code>1,000 ms</code> thresholds, real uplink byte counts, GPU crossover at <code>N=16..8192</code>, and Cloudflare Worker clock clamping.</p>
         </div>
         <div class="blueprint-shift-card">
           <span class="blueprint-shift-label">Platform gaps remaining</span>
-          <p>Built-in AI (<code>LanguageModel</code>/<code>Summarizer</code>) availability depends on model download state, <code>navigator.ml</code> is unexposed in many browsers, and Worker timers clamp synchronous CPU clocks.</p>
+          <p>Built-in AI (<code>LanguageModel</code>/<code>Summarizer</code>) requires local model download state, <code>navigator.ml</code> is unexposed in many browsers, and Worker timers clamp synchronous CPU clocks.</p>
         </div>
       </div>
     </section>

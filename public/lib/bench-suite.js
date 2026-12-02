@@ -384,7 +384,7 @@ export const BENCH_WORKLOADS = Object.freeze({
     label: 'Document Triage (2 KB corpus)',
     kind: 'extraction-scoring',
     description:
-      'Tokenizes 16 technical telemetry notices (~2 KB), projects tokens into 64-bin integer vectors, and scores severity weights via dot_i32.',
+      'Scores pre-tokenized 64-bin integer vectors built from 16 technical telemetry notices (~2 KB) against severity weights via dot_i32.',
     defaultIterations: 40,
     vectorDims: TRIAGE_DATA.bins,
     itemCount: TRIAGE_DATA.docVectors.length,
@@ -469,6 +469,72 @@ export function getEmbeddingBuffers() {
     queryVec: EMBEDDING_DATA.queryVec,
     candidateMatrix: EMBEDDING_DATA.candidateMatrix
   };
+}
+
+/**
+ * Build deterministic scaled embedding buffers for N=16..8192 WebGPU vs. Wasm CPU sweeps.
+ * @param {number} candidateCount
+ * @param {number} [dims]
+ */
+export function buildScaledEmbeddingBuffers(candidateCount, dims = 256) {
+  const safeN = Math.max(16, Math.min(8192, Math.floor(Number(candidateCount) || 16)));
+  const safeDims = Math.max(16, Math.min(256, Math.floor(Number(dims) || 256)));
+  const rand = createPrng(0x5343414c ^ safeN);
+  const queryVec = new Int32Array(safeDims);
+  for (let d = 0; d < safeDims; d++) {
+    queryVec[d] = Math.round((rand() * 2 - 1) * 400);
+  }
+  const candidateMatrix = new Int32Array(safeN * safeDims);
+  for (let i = 0; i < candidateMatrix.length; i++) {
+    candidateMatrix[i] = Math.round((rand() * 2 - 1) * 400);
+  }
+  return {
+    dims: safeDims,
+    candidateCount: safeN,
+    queryVec,
+    candidateMatrix,
+    payloadBytes: queryVec.byteLength + candidateMatrix.byteLength
+  };
+}
+
+/**
+ * Build the real serializable workload corpus payload for full-payload HTTP edge upload mode.
+ * @param {string} workloadId
+ */
+export function serializeWorkloadPayload(workloadId) {
+  getWorkloadById(workloadId);
+  if (workloadId === 'doc-triage-2k') {
+    return {
+      kind: 'doc-triage-2k',
+      documents: TRIAGE_DOCUMENTS.map((d) => ({ id: d.id, text: d.text }))
+    };
+  }
+  if (workloadId === 'json-extract-batch') {
+    return {
+      kind: 'json-extract-batch',
+      records: JSON_EXTRACT_DATA.rawPayloads.slice()
+    };
+  }
+  return {
+    kind: 'embedding-cosine-4k',
+    dims: EMBEDDING_DATA.dims,
+    candidateCount: EMBEDDING_DATA.candidateCount,
+    queryVec: Array.from(EMBEDDING_DATA.queryVec),
+    candidateMatrix: Array.from(EMBEDDING_DATA.candidateMatrix)
+  };
+}
+
+/**
+ * Classify a latency duration (ms) against Jakob Nielsen's 100ms / 1000ms interaction thresholds.
+ * @param {number | null | undefined} ms
+ * @returns {'<=100ms (instant)' | '<=1000ms (flow)' | '>1000ms (attention break)' | 'unmeasured'}
+ */
+export function classifyNielsenThreshold(ms) {
+  if (ms === null || ms === undefined || !Number.isFinite(Number(ms))) return 'unmeasured';
+  const v = Number(ms);
+  if (v <= 100) return '<=100ms (instant)';
+  if (v <= 1000) return '<=1000ms (flow)';
+  return '>1000ms (attention break)';
 }
 
 /**
@@ -700,10 +766,17 @@ export async function instantiateWasmDotRunner() {
   const scratchAPtr = 32768;
   const scratchBPtr = 40960;
 
-  const view = new Int32Array(memory.buffer);
-  view.set(EMBEDDING_DATA.queryVec, embeddingQueryPtr >> 2);
-  view.set(EMBEDDING_DATA.candidateMatrix, embeddingMatrixPtr >> 2);
+  let cachedView = new Int32Array(memory.buffer);
+  cachedView.set(EMBEDDING_DATA.queryVec, embeddingQueryPtr >> 2);
+  cachedView.set(EMBEDDING_DATA.candidateMatrix, embeddingMatrixPtr >> 2);
   const coldSetupMs = Math.max(0.001, Number((performance.now() - setupStart).toFixed(3)));
+
+  function getI32View() {
+    if (cachedView.buffer !== memory.buffer) {
+      cachedView = new Int32Array(memory.buffer);
+    }
+    return cachedView;
+  }
 
   return {
     wasmBytesLength: bytes.byteLength,
@@ -713,7 +786,7 @@ export async function instantiateWasmDotRunner() {
     runWorkload(workloadId, iterations) {
       const result = executeWorkloadWithKernel(workloadId, iterations, 'wasm-i32', {
         dotVec(vecA, offsetA, vecB, offsetB, len) {
-          const i32View = new Int32Array(memory.buffer);
+          const i32View = getI32View();
           const idxA = scratchAPtr >> 2;
           const idxB = scratchBPtr >> 2;
           for (let i = 0; i < len; i++) {
@@ -754,6 +827,7 @@ export async function instantiateWasmDotRunner() {
  * @param {number | null} [coldSetupMs]
  */
 export function scoreEmbeddingFromArrays(iterations, qNorm, dots, cNorms, durationMs, coldSetupMs = null) {
+  const postStart = performance.now();
   const { candidateCount, candidateLabels } = EMBEDDING_DATA;
   let checksum = FNV_OFFSET_BASIS;
   let bestCosineScaled = -10000;
@@ -785,7 +859,8 @@ export function scoreEmbeddingFromArrays(iterations, qNorm, dots, cNorms, durati
     matchedItems = aboveThreshold;
   }
 
-  const safeDuration = Math.max(0.001, Number(durationMs.toFixed(3)));
+  const postProcessMs = Math.max(0, performance.now() - postStart);
+  const safeDuration = Math.max(0.001, Number((durationMs + postProcessMs).toFixed(3)));
   const safeColdSetup =
     coldSetupMs !== null && coldSetupMs !== undefined && Number.isFinite(Number(coldSetupMs))
       ? Math.max(0.001, Number(Number(coldSetupMs).toFixed(3)))
@@ -795,6 +870,7 @@ export function scoreEmbeddingFromArrays(iterations, qNorm, dots, cNorms, durati
     backend: 'webgpu-compute',
     iterations,
     durationMs: safeDuration,
+    postProcessMs: Number(postProcessMs.toFixed(3)),
     coldSetupMs: safeColdSetup,
     opsPerSecond: Math.round((iterations / (safeDuration / 1000)) * 100) / 100,
     checksum: formatChecksum(checksum),
@@ -848,6 +924,10 @@ export function summarizeBenchProfile({ userAgent = 'unknown', capabilities = {}
           durationMs: Number(r.durationMs || 0),
           coldSetupMs: r.coldSetupMs !== undefined && r.coldSetupMs !== null ? Number(r.coldSetupMs) : null,
           edgeComputeMs: r.edgeComputeMs !== undefined && r.edgeComputeMs !== null ? Number(r.edgeComputeMs) : null,
+          edgeComputeClamped: Boolean(r.edgeComputeClamped),
+          uploadPayloadBytes:
+            r.uploadPayloadBytes !== undefined && r.uploadPayloadBytes !== null ? Number(r.uploadPayloadBytes) : null,
+          uploadMode: typeof r.uploadMode === 'string' ? r.uploadMode : null,
           payloadBytes: r.payloadBytes !== undefined && r.payloadBytes !== null ? Number(r.payloadBytes) : null,
           colo: typeof r.colo === 'string' ? r.colo : null,
           opsPerSecond: Number(r.opsPerSecond || 0),
@@ -856,17 +936,26 @@ export function summarizeBenchProfile({ userAgent = 'unknown', capabilities = {}
         }))
     : [];
 
-  // Verify checksum parity across all backends per workloadId (excluding non-deterministic text summaries).
+  // Verify checksum parity across deterministic backends per workloadId (requires >= 2 backends to count as verified).
   const expectedByWorkload = new Map();
+  const countByWorkload = new Map();
   const mismatches = [];
-  let workloadsVerified = 0;
 
   for (const row of normalizedResults) {
-    if (!row.checksum || row.backend === 'chrome-summarizer') continue;
+    if (
+      !row.checksum ||
+      row.checksum === 'non-deterministic' ||
+      row.backend === 'chrome-summarizer' ||
+      row.backend === 'chrome-language-model' ||
+      row.backend === 'webnn-graph'
+    ) {
+      continue;
+    }
     if (!expectedByWorkload.has(row.workloadId)) {
       expectedByWorkload.set(row.workloadId, row.checksum);
-      workloadsVerified++;
+      countByWorkload.set(row.workloadId, 1);
     } else {
+      countByWorkload.set(row.workloadId, (countByWorkload.get(row.workloadId) || 0) + 1);
       const expected = expectedByWorkload.get(row.workloadId);
       if (expected !== row.checksum) {
         mismatches.push({
@@ -879,8 +968,18 @@ export function summarizeBenchProfile({ userAgent = 'unknown', capabilities = {}
     }
   }
 
+  let workloadsVerified = 0;
+  for (const count of countByWorkload.values()) {
+    if (count >= 2) workloadsVerified++;
+  }
+
   const localRuns = normalizedResults.filter(
-    (r) => r.backend !== 'edge-worker-rtt' && r.backend !== 'chrome-summarizer' && r.durationMs > 0
+    (r) =>
+      r.backend !== 'edge-worker-rtt' &&
+      r.backend !== 'chrome-summarizer' &&
+      r.backend !== 'chrome-language-model' &&
+      r.backend !== 'webnn-graph' &&
+      r.durationMs > 0
   );
   const edgeRuns = normalizedResults.filter((r) => r.backend === 'edge-worker-rtt' && r.durationMs > 0);
   const jsRuns = normalizedResults.filter((r) => r.backend === 'js-cpu' && r.durationMs > 0);
@@ -898,11 +997,16 @@ export function summarizeBenchProfile({ userAgent = 'unknown', capabilities = {}
   const latestWasm = wasmRuns.length > 0 ? wasmRuns[wasmRuns.length - 1] : null;
 
   const fastestLocalDurationMs = fastestLocal ? fastestLocal.durationMs : null;
+  const fastestLocalColdSetupMs = fastestLocal && fastestLocal.coldSetupMs !== null ? fastestLocal.coldSetupMs : 0;
+  const fastestLocalColdTotalMs =
+    fastestLocalDurationMs !== null ? Number((fastestLocalDurationMs + fastestLocalColdSetupMs).toFixed(3)) : null;
+
   const edgeRoundTripMs = latestEdge ? latestEdge.durationMs : null;
   const edgeComputeMs = latestEdge && latestEdge.edgeComputeMs !== null ? latestEdge.edgeComputeMs : null;
+  const edgeComputeClamped = Boolean(latestEdge && (latestEdge.edgeComputeClamped || (edgeComputeMs !== null && edgeComputeMs <= 0.001)));
   const networkOverheadMs =
     edgeRoundTripMs !== null && edgeComputeMs !== null
-      ? Math.max(0, Number((edgeRoundTripMs - edgeComputeMs).toFixed(3)))
+      ? Math.max(0, Number((edgeRoundTripMs - (edgeComputeClamped ? 0 : edgeComputeMs)).toFixed(3)))
       : null;
 
   const localVsEdgeSpeedup =
@@ -910,29 +1014,48 @@ export function summarizeBenchProfile({ userAgent = 'unknown', capabilities = {}
       ? Number((edgeRoundTripMs / fastestLocalDurationMs).toFixed(2))
       : null;
 
+  const localColdVsEdgeSpeedup =
+    fastestLocalColdTotalMs && edgeRoundTripMs
+      ? Number((edgeRoundTripMs / fastestLocalColdTotalMs).toFixed(2))
+      : null;
+
+  const coldSetupErasesLocalWin =
+    fastestLocalDurationMs !== null &&
+    fastestLocalColdTotalMs !== null &&
+    edgeRoundTripMs !== null &&
+    fastestLocalDurationMs <= edgeRoundTripMs &&
+    fastestLocalColdTotalMs > edgeRoundTripMs;
+
   const wasmSpeedupVsJs =
     latestJs && latestWasm && latestWasm.durationMs > 0
       ? Number((latestJs.durationMs / latestWasm.durationMs).toFixed(2))
       : null;
 
+  const localWarmNielsenTier = classifyNielsenThreshold(fastestLocalDurationMs);
+  const localColdNielsenTier = classifyNielsenThreshold(fastestLocalColdTotalMs);
+  const edgeNielsenTier = classifyNielsenThreshold(edgeRoundTripMs);
+
   let verdict = 'No benchmark runs recorded yet.';
-  if (fastestLocal && latestEdge) {
+  if (fastestLocal && latestEdge && fastestLocalColdTotalMs !== null) {
     const setupNote =
-      fastestLocal.coldSetupMs !== null ? `; ${fastestLocal.coldSetupMs.toFixed(2)} ms cold setup` : '';
-    if (fastestLocal.durationMs <= latestEdge.durationMs) {
-      verdict = `Local ${fastestLocal.backend} completed in ${fastestLocal.durationMs.toFixed(2)} ms vs ${latestEdge.durationMs.toFixed(2)} ms Edge Worker RTT (${localVsEdgeSpeedup}x lower total latency; ${networkOverheadMs !== null ? networkOverheadMs.toFixed(2) : 'n/a'} ms network/TLS overhead${setupNote}).`;
+      fastestLocal.coldSetupMs !== null ? ` + ${fastestLocal.coldSetupMs.toFixed(2)} ms cold setup = ${fastestLocalColdTotalMs.toFixed(2)} ms cold total` : '';
+    const clampedNote = edgeComputeClamped ? ' (CF Worker CPU clock clamped <1 ms)' : '';
+    if (fastestLocalColdTotalMs <= latestEdge.durationMs) {
+      verdict = `Local ${fastestLocal.backend} completed in ${fastestLocal.durationMs.toFixed(2)} ms warm${setupNote} [${localColdNielsenTier}] vs ${latestEdge.durationMs.toFixed(2)} ms Edge RTT [${edgeNielsenTier}] (${localVsEdgeSpeedup}x warm / ${localColdVsEdgeSpeedup}x cold-total lower latency${clampedNote}).`;
+    } else if (fastestLocal.durationMs <= latestEdge.durationMs) {
+      verdict = `Falsification signal: cold setup (${fastestLocalColdSetupMs.toFixed(2)} ms) pushes ${fastestLocal.backend} first-run total to ${fastestLocalColdTotalMs.toFixed(2)} ms [${localColdNielsenTier}], exceeding ${latestEdge.durationMs.toFixed(2)} ms Edge RTT [${edgeNielsenTier}] despite ${fastestLocal.durationMs.toFixed(2)} ms warm execution${clampedNote}.`;
     } else {
       const edgeAdvantage = Number((fastestLocal.durationMs / latestEdge.durationMs).toFixed(2));
-      verdict = `Local ${fastestLocal.backend} took ${fastestLocal.durationMs.toFixed(2)} ms vs ${latestEdge.durationMs.toFixed(2)} ms Edge Worker RTT (Edge was ${edgeAdvantage}x faster on this run${setupNote}).`;
+      verdict = `Local ${fastestLocal.backend} took ${fastestLocal.durationMs.toFixed(2)} ms warm (${fastestLocalColdTotalMs.toFixed(2)} ms cold total, ${localColdNielsenTier}) vs ${latestEdge.durationMs.toFixed(2)} ms Edge RTT (Edge was ${edgeAdvantage}x faster on this run${clampedNote}).`;
     }
-  } else if (fastestLocal) {
-    verdict = `Local ${fastestLocal.backend} completed in ${fastestLocal.durationMs.toFixed(2)} ms across ${fastestLocal.iterations} iterations.`;
+  } else if (fastestLocal && fastestLocalColdTotalMs !== null) {
+    verdict = `Local ${fastestLocal.backend} completed in ${fastestLocal.durationMs.toFixed(2)} ms warm (${fastestLocalColdTotalMs.toFixed(2)} ms cold total, ${localColdNielsenTier}) across ${fastestLocal.iterations} iterations.`;
   } else if (latestEdge) {
-    verdict = `Edge Worker RTT measured ${latestEdge.durationMs.toFixed(2)} ms (${latestEdge.edgeComputeMs ?? 'n/a'} ms worker compute).`;
+    verdict = `Edge Worker RTT measured ${latestEdge.durationMs.toFixed(2)} ms [${edgeNielsenTier}] (${edgeComputeClamped ? 'worker clock clamped' : `${latestEdge.edgeComputeMs ?? 'n/a'} ms worker compute`}).`;
   }
 
   return {
-    schemaVersion: '1.0.0',
+    schemaVersion: '1.1.0',
     generatedAt: new Date().toISOString(),
     userAgent: String(userAgent || 'unknown'),
     capabilities: {
@@ -952,12 +1075,24 @@ export function summarizeBenchProfile({ userAgent = 'unknown', capabilities = {}
       edgeRuns: edgeRuns.length,
       fastestLocalBackend: fastestLocal ? fastestLocal.backend : null,
       fastestLocalDurationMs,
+      fastestLocalColdSetupMs: fastestLocal ? fastestLocalColdSetupMs : null,
+      fastestLocalColdTotalMs,
       jsBaselineMs: latestJs ? latestJs.durationMs : null,
       wasmSpeedupVsJs,
       edgeRoundTripMs,
       edgeComputeMs,
+      edgeComputeClamped,
       networkOverheadMs,
       localVsEdgeSpeedup,
+      localColdVsEdgeSpeedup,
+      coldSetupErasesLocalWin,
+      nielsenThresholds: {
+        instantMs: 100,
+        flowMs: 1000,
+        localWarmTier: localWarmNielsenTier,
+        localColdTier: localColdNielsenTier,
+        edgeTier: edgeNielsenTier
+      },
       verdict
     }
   };
